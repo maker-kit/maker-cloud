@@ -1,0 +1,172 @@
+package work_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/xt-line/maker-kit/maker-cloud/services/community/internal/work"
+)
+
+// ——— 内存 Repository：复刻 PRIMARY KEY 兜底与 ErrWorkNotFound 语义 ———
+
+type memRepo struct {
+	mu    sync.Mutex
+	works map[string]work.WorkRecord
+}
+
+func newMemRepo() *memRepo { return &memRepo{works: map[string]work.WorkRecord{}} }
+
+func (m *memRepo) Create(_ context.Context, w work.WorkRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.works[w.WorkID]; ok {
+		return fmt.Errorf("work: 主键冲突")
+	}
+	m.works[w.WorkID] = w
+	return nil
+}
+
+func (m *memRepo) List(_ context.Context, q work.ListQuery) ([]work.WorkSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var all []work.WorkRecord
+	for _, w := range m.works {
+		if q.PublisherUserID != nil && w.PublisherUserID != *q.PublisherUserID {
+			continue
+		}
+		all = append(all, w)
+	}
+	// 稳定排序：created_at 降序，work_id 降序 tie-break——与 pgrepo 一致。
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].CreatedAt.Equal(all[j].CreatedAt) {
+			return all[i].CreatedAt.After(all[j].CreatedAt)
+		}
+		return all[i].WorkID > all[j].WorkID
+	})
+	// 分页。
+	start := q.Offset
+	if start > len(all) {
+		start = len(all)
+	}
+	end := start + q.Limit
+	if end > len(all) {
+		end = len(all)
+	}
+	var items []work.WorkSummary
+	for _, w := range all[start:end] {
+		items = append(items, work.WorkSummary{
+			WorkID: w.WorkID, Title: w.Title, PublisherUserID: w.PublisherUserID, CreatedAt: w.CreatedAt,
+		})
+	}
+	return items, nil
+}
+
+func (m *memRepo) FindByID(_ context.Context, workID string) (work.WorkRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.works[workID]
+	if !ok {
+		return work.WorkRecord{}, work.ErrWorkNotFound
+	}
+	return w, nil
+}
+
+func (m *memRepo) Delete(_ context.Context, workID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.works[workID]; !ok {
+		return work.ErrWorkNotFound
+	}
+	delete(m.works, workID)
+	return nil
+}
+
+func (m *memRepo) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.works)
+}
+
+// ——— 假时钟 ———
+
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newFakeClock() *fakeClock { return &fakeClock{t: time.Now()} }
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(time.Millisecond) // 每次取时间微增，使 created_at 互异、列表排序稳定
+	return c.t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// ——— 确定 IDGenerator：序列号，验唯一性 ———
+
+type seqIDGen struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (g *seqIDGen) NewID() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.n++
+	return fmt.Sprintf("work-%08d", g.n)
+}
+
+// ——— 测试签名器：持测试私钥签 JWT，核持对应公钥验签 ———
+
+type testSigner struct {
+	priv       ed25519.PrivateKey
+	timeFunc   func() time.Time
+	pubPEM     string
+}
+
+// newTestSigner 生成一把 Ed25519 密钥对，返回签名器 + 核用的 EdDSAVerifier。
+func newTestSigner(clk *fakeClock) (*testSigner, work.TokenVerifier, error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return nil, nil, err
+	}
+	pubPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	verifier, err := work.NewEdDSAVerifier(pubPEM, "sub", clk.Now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &testSigner{priv: priv, timeFunc: clk.Now, pubPEM: pubPEM}, verifier, nil
+}
+
+// signFor 为 userID 签一枚 1h 有效的 JWT。
+func (s *testSigner) signFor(userID string) string {
+	now := s.timeFunc()
+	tok := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.RegisteredClaims{
+		Subject:   userID,
+		Issuer:    "maker-cloud/user",
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+	})
+	str, _ := tok.SignedString(s.priv)
+	return str
+}

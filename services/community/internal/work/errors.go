@@ -1,0 +1,21 @@
+package work
+
+import "errors"
+
+// 核的错误集（稳定、可被下游/测试断言）。错误在核里分类，门面只做翻译、不新增业务错误。
+var (
+	// ErrInvalidToken：JWT 验签失败/过期/格式非法。对外「登录状态无效，请重新登录」。
+	ErrInvalidToken = errors.New("work: 登录状态无效，请重新登录")
+
+	// ErrFieldMissing：发布缺标题或缺产物引用。对外「标题与产物引用不能为空」。
+	ErrFieldMissing = errors.New("work: 标题与产物引用不能为空")
+
+	// ErrForbidden：删除时操作者 user_id ≠ 发布者 user_id。对外「无权删除该作品」。
+	ErrForbidden = errors.New("work: 无权删除该作品")
+
+	// ErrWorkNotFound：详情/删除的 work_id 不存在。对外「作品不存在」。
+	ErrWorkNotFound = errors.New("work: 作品不存在")
+
+	// ErrInvalidPagination：列表分页参数越界。对外「分页参数非法」。
+	ErrInvalidPagination = errors.New("work: 分页参数非法")
+)

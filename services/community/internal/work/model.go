@@ -1,0 +1,71 @@
+// Package work 是 community 服务的领域核（核重所在）。
+// 它承载全部作品业务——发布、检索、详情、删除及归属校验、JWT 本地验签——
+// 不感知 MCP、不感知 pgx、不签发身份只本地验签。核只依赖两个下层抽象：Repository、TokenVerifier。
+package work
+
+import "time"
+
+// ArtifactRef 是产物引用：URL + 必要元信息，不含二进制本体（community 是作品社区不是对象存储）。
+type ArtifactRef struct {
+	URL      string `json:"url"`
+	Kind     string `json:"kind"`
+	MimeType string `json:"mime_type,omitempty"`
+}
+
+// PublishInput 是发布入参：作品元信息 + 产物引用。不含发布者 user_id——身份只来自 JWT。
+type PublishInput struct {
+	Title       string
+	Description string
+	Artifacts   []ArtifactRef
+}
+
+type PublishResult struct {
+	WorkID string
+}
+
+// ListQuery 是列表检索入参：简单过滤 + 分页。无全文搜索。
+type ListQuery struct {
+	PublisherUserID *string // nil 表示不按发布者过滤
+	Limit           int
+	Offset          int
+}
+
+type ListResult struct {
+	Items []WorkSummary
+}
+
+// WorkSummary 是列表项摘要（详情才给全量产物元信息）。
+type WorkSummary struct {
+	WorkID          string
+	Title           string
+	PublisherUserID string
+	CreatedAt       time.Time
+}
+
+// WorkDetail 是详情：元信息 + 产物引用 + 发布者 user_id。
+type WorkDetail struct {
+	WorkID          string
+	Title           string
+	Description     string
+	Artifacts       []ArtifactRef
+	PublisherUserID string
+	CreatedAt       time.Time
+}
+
+// WorkRecord 是持久化视图（核与 Repository 之间的数据契约）。
+type WorkRecord struct {
+	WorkID          string
+	Title           string
+	Description     string
+	Artifacts       []ArtifactRef
+	PublisherUserID string
+	CreatedAt       time.Time
+}
+
+// Claims 是从 JWT 取出的操作者身份。community 只读不造。
+type Claims struct {
+	UserID string // 取自身份契约约定的 sub 声明
+}
+
+// ListLimitMax 是分页每页上限，超过即判非法分页。
+const ListLimitMax = 100

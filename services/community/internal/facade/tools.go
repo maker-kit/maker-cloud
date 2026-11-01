@@ -1,0 +1,155 @@
+package facade
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/xt-line/maker-kit/maker-cloud/services/community/internal/work"
+)
+
+// ——— tool 入/出结构体 ———
+
+type artifactRefIO struct {
+	URL      string `json:"url"`
+	Kind     string `json:"kind"`
+	MimeType string `json:"mime_type,omitempty"`
+}
+
+type publishIn struct {
+	Token       string          `json:"token" jsonschema:"操作者 JWT"`
+	Title       string          `json:"title" jsonschema:"作品标题"`
+	Description string          `json:"description,omitempty" jsonschema:"作品描述"`
+	Artifacts   []artifactRefIO `json:"artifacts" jsonschema:"产物引用，至少一条"`
+}
+type publishOut struct {
+	WorkID string `json:"work_id"`
+}
+
+type listIn struct {
+	PublisherUserID *string `json:"publisher_user_id,omitempty" jsonschema:"按发布者过滤，省略表示不过滤"`
+	Limit           int     `json:"limit" jsonschema:"每页条数"`
+	Offset          int     `json:"offset" jsonschema:"偏移"`
+}
+type workSummaryIO struct {
+	WorkID          string    `json:"work_id"`
+	Title           string    `json:"title"`
+	PublisherUserID string    `json:"publisher_user_id"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+type listOut struct {
+	Items []workSummaryIO `json:"items"`
+}
+
+type getIn struct {
+	WorkID string `json:"work_id" jsonschema:"作品标识"`
+}
+type workDetailIO struct {
+	WorkID          string          `json:"work_id"`
+	Title           string          `json:"title"`
+	Description     string          `json:"description"`
+	Artifacts       []artifactRefIO `json:"artifacts"`
+	PublisherUserID string          `json:"publisher_user_id"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+type deleteIn struct {
+	Token  string `json:"token" jsonschema:"操作者 JWT"`
+	WorkID string `json:"work_id" jsonschema:"要删除的作品标识"`
+}
+type deleteOut struct {
+	Deleted bool `json:"deleted"`
+}
+
+// ——— 4 个 handler：调 core → 译结果，零业务判定 ———
+
+func (s *MCPServer) handlePublish(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, publishOut, error) {
+	res, err := s.core.Publish(ctx, in.Token, work.PublishInput{
+		Title:       in.Title,
+		Description: in.Description,
+		Artifacts:   toArtifactRefs(in.Artifacts),
+	})
+	if err != nil {
+		return errResult(err), publishOut{}, nil
+	}
+	return nil, publishOut{WorkID: res.WorkID}, nil
+}
+
+func (s *MCPServer) handleList(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, listOut, error) {
+	res, err := s.core.List(ctx, work.ListQuery{
+		PublisherUserID: in.PublisherUserID,
+		Limit:           in.Limit,
+		Offset:          in.Offset,
+	})
+	if err != nil {
+		return errResult(err), listOut{}, nil
+	}
+	items := make([]workSummaryIO, 0, len(res.Items))
+	for _, it := range res.Items {
+		items = append(items, workSummaryIO{
+			WorkID:          it.WorkID,
+			Title:           it.Title,
+			PublisherUserID: it.PublisherUserID,
+			CreatedAt:       it.CreatedAt,
+		})
+	}
+	return nil, listOut{Items: items}, nil
+}
+
+func (s *MCPServer) handleGet(ctx context.Context, _ *mcp.CallToolRequest, in getIn) (*mcp.CallToolResult, workDetailIO, error) {
+	d, err := s.core.Get(ctx, in.WorkID)
+	if err != nil {
+		return errResult(err), workDetailIO{}, nil
+	}
+	return nil, workDetailIO{
+		WorkID:          d.WorkID,
+		Title:           d.Title,
+		Description:     d.Description,
+		Artifacts:       fromArtifactRefs(d.Artifacts),
+		PublisherUserID: d.PublisherUserID,
+		CreatedAt:       d.CreatedAt,
+	}, nil
+}
+
+func (s *MCPServer) handleDelete(ctx context.Context, _ *mcp.CallToolRequest, in deleteIn) (*mcp.CallToolResult, deleteOut, error) {
+	if err := s.core.Delete(ctx, in.Token, in.WorkID); err != nil {
+		return errResult(err), deleteOut{}, nil
+	}
+	return nil, deleteOut{Deleted: true}, nil
+}
+
+func toArtifactRefs(in []artifactRefIO) []work.ArtifactRef {
+	out := make([]work.ArtifactRef, 0, len(in))
+	for _, a := range in {
+		out = append(out, work.ArtifactRef{URL: a.URL, Kind: a.Kind, MimeType: a.MimeType})
+	}
+	return out
+}
+
+func fromArtifactRefs(in []work.ArtifactRef) []artifactRefIO {
+	out := make([]artifactRefIO, 0, len(in))
+	for _, a := range in {
+		out = append(out, artifactRefIO{URL: a.URL, Kind: a.Kind, MimeType: a.MimeType})
+	}
+	return out
+}
+
+// errResult 把核错误译为 MCP isError 结果，保留对外文案、不外泄内部细节。
+func errResult(err error) *mcp.CallToolResult {
+	msg := err.Error()
+	switch {
+	case errors.Is(err, work.ErrInvalidToken),
+		errors.Is(err, work.ErrFieldMissing),
+		errors.Is(err, work.ErrForbidden),
+		errors.Is(err, work.ErrWorkNotFound),
+		errors.Is(err, work.ErrInvalidPagination):
+	default:
+		msg = "work: 服务内部错误"
+	}
+	return &mcp.CallToolResult{
+		IsError: true,
+		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
+	}
+}
