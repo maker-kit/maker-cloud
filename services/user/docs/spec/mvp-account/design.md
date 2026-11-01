@@ -479,7 +479,7 @@ services/user/
 | Go module 名 `github.com/xt-line/maker-kit/maker-cloud/services/user` | — | 本服务 module | 本仓库自有 |
 | Go toolchain | 1.27+ | 语言/运行时 | 已锁定（总架构） |
 | `github.com/jackc/pgx/v5` | v5.7.2 | PostgreSQL 驱动 + 连接池（pgxpool） | **已批准** |
-| `github.com/golang-jwt/jwt/v5` | v5.2.1 | JWT 签发/验签（支持 EdDSA/Ed25519） | **已批准** |
+| `github.com/golang-jwt/jwt/v5` | v5.3.1 | JWT 签发/验签（支持 EdDSA/Ed25519；与 go-sdk v1.8.0 的传递依赖对齐） | **已批准** |
 | `golang.org/x/crypto` | v0.31.0 | argon2id 密码哈希（`golang.org/x/crypto/argon2`）+ Ed25519 辅助 | **已批准** |
 | `github.com/google/uuid` | v1.6.0 | user_id（UUID v4）生成 | **已批准** |
 | `github.com/modelcontextprotocol/go-sdk` | v1.8.0 | 对外 streamable HTTP MCP server | **已批准（总架构统一选型，与 team-service / iot-cloud / build-service 全系一致）** |

@@ -579,7 +579,7 @@ services/collab/
 | Go module 名 `github.com/xt-line/maker-kit/maker-cloud/services/collab` | — | 本服务 module | 本仓库自有 |
 | Go toolchain | 1.27+ | 语言/运行时 | 已锁定（总架构） |
 | `github.com/jackc/pgx/v5` | v5.7.2 | PostgreSQL 驱动 + 连接池（pgxpool）；版本 CAS 的条件 UPDATE 经此执行 | **已批准** |
-| `github.com/golang-jwt/jwt/v5` | v5.2.1 | JWT 本地验签（EdDSA/Ed25519，只用验签路径） | **已批准** |
+| `github.com/golang-jwt/jwt/v5` | v5.3.1 | JWT 本地验签（EdDSA/Ed25519，只用验签路径；与 go-sdk v1.8.0 的传递依赖对齐） | **已批准** |
 | `golang.org/x/crypto` | v0.31.0 | Ed25519 公钥解析辅助（PEM/`crypto/ed25519` 配合） | **已批准** |
 | `github.com/google/uuid` | v1.6.0 | sync_object_id（UUID）解析/校验（对象标识由端携带，collab 校验其为合法 UUID） | **已批准** |
 | `github.com/modelcontextprotocol/go-sdk` | v1.8.0 | 对外 streamable HTTP MCP server | **已批准（总架构统一选型，与 team-service / iot-cloud / build-service 全系一致）** |

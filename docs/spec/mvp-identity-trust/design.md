@@ -154,7 +154,7 @@ user 签发、community / collab 读取的 JWT，其 Claims 形状三方必须�
 | `github.com/modelcontextprotocol/go-sdk` | v1.8.0 | 全一致（与 team-service / iot-cloud / build-service 全系一致） | Req 4.3 |
 | `pgregory.net/rapid` | v1.3.0 | 全一致（属性测试，仅测试依赖） | Req 4.4 |
 
-> 说明：各 service design 的依赖清单另含 `golang-jwt/jwt/v5` v5.2.1、`golang.org/x/crypto` v0.31.0、`google/uuid` v1.6.0；user 额外用 `golang.org/x/crypto/argon2`（community / collab 不列密码哈希库）。这些是 service 范围内的选型，版本亦已对齐，以各自 design 的依赖清单为准，本文不重列——本门只锁 Req 4 点名的四项全系统一依赖。
+> 说明：各 service design 的依赖清单另含 `golang-jwt/jwt/v5` v5.3.1、`golang.org/x/crypto` v0.31.0、`google/uuid` v1.6.0；user 额外用 `golang.org/x/crypto/argon2`（community / collab 不列密码哈希库）。这些是 service 范围内的选型，版本亦已对齐，以各自 design 的依赖清单为准，本文不重列——本门只锁 Req 4 点名的四项全系统一依赖。`golang-jwt/jwt/v5` 取 v5.3.1 是因为 `go-sdk v1.8.0` 直接要求该版本，MVS 会选择它；不以 `replace` 强制降版。
 
 ### 硬门三：对外一律 MCP
 

@@ -16,7 +16,7 @@
 - [ ] 1. 初始化 module、依赖锁定与核契约骨架
   - [x] 1.1 创建 Go module 与精确锁定依赖
     - 在 `services/user/` 创建 `go.mod`，module 名 `github.com/xt-line/maker-kit/maker-cloud/services/user`，`go 1.27`
-    - 精确 pin（`=x.y.z`，不开 caret）：`github.com/jackc/pgx/v5 v5.7.2`、`github.com/golang-jwt/jwt/v5 v5.2.1`、`golang.org/x/crypto v0.31.0`、`github.com/google/uuid v1.6.0`、`github.com/modelcontextprotocol/go-sdk v1.8.0`、`pgregory.net/rapid v1.3.0`（test-only）
+    - 精确 pin（`=x.y.z`，不开 caret）：`github.com/jackc/pgx/v5 v5.7.2`、`github.com/golang-jwt/jwt/v5 v5.3.1`、`golang.org/x/crypto v0.31.0`、`github.com/google/uuid v1.6.0`、`github.com/modelcontextprotocol/go-sdk v1.8.0`、`pgregory.net/rapid v1.3.0`（test-only）
     - 建立 design「目录结构」的空包骨架：`cmd/user-service/`、`internal/facade/`、`internal/account/`、`internal/account/pgrepo/`、`internal/config/`、`migrations/`
     - _Requirements: 6.2_
 
