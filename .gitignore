@@ -18,3 +18,8 @@ pgdata/
 .DS_Store
 *.swp
 *.swo
+
+# Kiro 本地状态与 rapid 回放失败样本
+.config.kiro
+.kiro/
+**/testdata/rapid/

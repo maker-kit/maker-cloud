@@ -6,12 +6,6 @@
 
 这层地基立住后，community / collab 只需拿到 user 公布的验签公钥与契约，就能本地验 JWT、认 user_id，不回调 user。
 
-### 与 requirements 的一处对齐（传输形态）
-
-requirements.md 文字写的是 **stdio MCP 门面**。本 design 按已与总架构锁定的决策，把对外传输改为 **streamable HTTP MCP**（常驻服务、URL 连接），与 team-service 从 stdio 改到 streamable HTTP 的决策一致。
-
-这个改动**只落在门面的传输适配层**，不触碰任何需求的实质：Requirement 1 要的是「对外能力只经 MCP tool 暴露、门面壳薄只编排、核不感知传输」——streamable HTTP 同样满足，且因为核本就与传输解耦（Req 1.5），换传输对核零影响。design 其余部分（核、Repository、JWT、数据模型）与 requirements 完全一致。此处为设计期发现的需求文字与锁定架构的差异，建议回填 requirements.md 的措辞；不构成需求缺口。
-
 ### 这次核心是什么
 
 - **核心**：注册 → 登录签发 JWT → 带 JWT 读改信息 → 下游本地验签，这条最短链路，以 MCP tool 形态暴露。

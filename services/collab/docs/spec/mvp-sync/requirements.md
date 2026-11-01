@@ -92,7 +92,7 @@ MVP 只做立住这条链路所必需的能力。实时推送、服务端自动�
 
 1. WHEN 收到一个携带有效 JWT 与 sync_object_id 的拉取请求, THE Sync_Core SHALL 经 Repository 从 collab_db 返回该 Sync_Object 的最新数据与当前 version。
 2. WHERE 拉取请求携带端已知的 version, THE Sync_Core SHALL 据以判定端是否已持有最新数据，并在服务端 version 高于端已知 version 时返回最新数据与当前 version。
-3. IF 请求的 sync_object_id 在 collab_db 中不存在, THEN THE Sync_Core SHALL 返回同步对象不存在的错误。
+3. IF 请求的 sync_object_id 在 collab_db 中不存在, THEN THE Sync_Core SHALL 返回同步对象不存在或无访问权限的统一错误，不向请求者区分两种情形。
 
 ### Requirement 6: 列出用户的同步对象
 
