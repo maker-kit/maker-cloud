@@ -51,13 +51,13 @@
     - 假 `Clock`：可设定「当前时刻」并快进，供 Property 3 控过期
     - _Requirements: 8.1_
 
-- [ ] 3. 实现 EdDSA TokenVerifier（真实现，只验签）
-  - [ ] 3.1 实现 EdDSAVerifier
-    - `internal/syncobj/verifier.go`：`NewEdDSAVerifier(pemPublicKey, userIDClaim)`——用 `golang.org/x/crypto`/`crypto/ed25519` 解析 PEM 公钥（缺失/非法在构造期 fail fast），`Verify` 用 `golang-jwt/jwt/v5` 按契约（algorithm=EdDSA、user_id_claim=`sub`）验签 + exp 校验，失败/过期/格式非法→`ErrInvalidToken`，成功取 `sub` 作 `Claims.UserID`
+- [x] 3. 实现 EdDSA TokenVerifier（真实现，只验签）
+  - [x] 3.1 实现 EdDSAVerifier
+    - `internal/syncobj/verifier.go`：`NewEdDSAVerifier(pemPublicKey, userIDClaim, timeFunc)`——用 `golang.org/x/crypto`/`crypto/ed25519` 解析 PEM 公钥（缺失/非法在构造期 fail fast），`Verify` 用 `golang-jwt/jwt/v5` 按契约（algorithm=EdDSA、user_id_claim=`sub`）验签 + exp 校验，失败/过期/格式非法→`ErrInvalidToken`，成功取 `sub` 作 `Claims.UserID`；`timeFunc` 为可注入时钟，传 `nil` 时使用 `time.Now`
     - **只验签路径，无任何 `Sign` 方法**；全程不回调 user
     - _Requirements: 2.1, 2.2, 2.3, 2.4_
 
-  - [ ]* 3.2 为 EdDSAVerifier 写单元测试
+  - [x]* 3.2 为 EdDSAVerifier 写单元测试
     - 有效 JWT 验签通过并取回正确 user_id；篡改/过期/格式非法→`ErrInvalidToken`；构造期缺失/非法 PEM 公钥 fail fast
     - _Requirements: 2.1, 2.3_
 
@@ -141,15 +141,16 @@
     - **Validates: Requirements 5.3** ｜ rapid（`rapid.Check` + rapid 生成器），≥100 迭代
     - _Requirements: 5.3_
 
-- [ ] 8. 实现 Repository 的 pgx 实现 + 容器化集成测试
-  - [ ] 8.1 实现 PgSyncRepository
+- [x] 8. 实现 Repository 的 pgx 实现 + 容器化集成测试
+  - [x] 8.1 实现 PgSyncRepository
     - `internal/syncobj/pgrepo/pg_repository.go`：用 `jackc/pgx/v5`（pgxpool）实现 `syncobj.Repository` 四方法
     - **CompareAndSwap**：一条 `UPDATE sync_objects SET data=$4, version=version+1, updated_at=now() WHERE sync_object_id=$1 AND owner_user_id=$2 AND version=$3 RETURNING version`——RETURNING 非空→`CASApplied`（version 已 +1）；RETURNING 空→以 `FindOwned` 探查成因：存在且归属相符→`CASConflict`（回传当前 version），否则→`CASNotAccessible`
     - `Create` 捕获 sync_object_id 主键唯一冲突→`syncobj.ErrAlreadyExists`（并发双新建兜底）；`FindOwned` 命中空结果（不存在/归属不符）统一→`syncobj.ErrNotAccessible`；`ListByOwner` 只查 owner_user_id
     - **pgx 只出现在本包**
     - _Requirements: 8.1, 8.2, 8.3_
 
-  - [ ]* 8.2 针对容器化 PostgreSQL 的集成测试（含并发丢更新真库复核）
+  - [x]* 8.2 针对容器化 PostgreSQL 的集成测试（含并发丢更新真库复核）
+    - 已使用独立容器 `collab-test-postgres`（`127.0.0.1:55433`）实际执行并通过，记录见 `docs/交换区-不提交/collab-postgres-integration-report.md`
     - Create/CompareAndSwap/FindOwned/ListByOwner 往返：CAS 命中 +1、CAS 版本不匹配 0 行→`CASConflict`、归属不符 0 行→`CASNotAccessible`、Create 主键冲突→`ErrAlreadyExists` 的映射
     - **并发丢更新真库复核**：开两条连接携带同一 base_version 对同一行并发 `CompareAndSwap`，断言恰一条影响 1 行、另一条影响 0 行，行最终 version 只 +1——在真实 PG 上复核 Property 8 的 SQL 层原子性
     - 无 docker 环境时用 build tag / skip 如实标注「待验证」，不影响核 PBT 全绿
