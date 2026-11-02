@@ -4,8 +4,10 @@ package facade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,6 +33,8 @@ type TransportConfig struct {
 	CertFile string
 	KeyFile  string
 }
+
+const shutdownTimeout = 10 * time.Second
 
 func (s *MCPServer) buildServer() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
@@ -123,14 +127,28 @@ func (s *MCPServer) Serve(ctx context.Context, cfg TransportConfig) error {
 		return srv
 	}, nil)
 
+	serverCtx, stopServer := context.WithCancel(ctx)
+	defer stopServer()
+
 	httpSrv := &http.Server{Addr: cfg.Addr, Handler: handler}
 	go func() {
-		<-ctx.Done()
-		_ = httpSrv.Close()
+		<-serverCtx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+			_ = httpSrv.Close()
+		}
 	}()
 
+	var err error
 	if cfg.TLS {
-		return httpSrv.ListenAndServeTLS(cfg.CertFile, cfg.KeyFile)
+		err = httpSrv.ListenAndServeTLS(cfg.CertFile, cfg.KeyFile)
+	} else {
+		err = httpSrv.ListenAndServe()
 	}
-	return httpSrv.ListenAndServe()
+	stopServer()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }
