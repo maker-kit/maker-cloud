@@ -1,0 +1,4 @@
+# 构建上下文即 services/iot：排除无关文件。
+*.test
+iot-server
+.git

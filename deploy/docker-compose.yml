@@ -99,8 +99,8 @@ services:
 
   iot-server:
     build:
-      context: ../../..
-      dockerfile: maker-kit/maker-cloud/deploy/Dockerfile
+      context: ../services/iot
+      dockerfile: ../../deploy/Dockerfile
     container_name: iot-server
     profiles: ["dev"]
     depends_on:
