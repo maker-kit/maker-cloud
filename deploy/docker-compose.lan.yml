@@ -1,0 +1,9 @@
+# 仅用于局域网联调的 Mosquitto 端口覆盖。
+#
+# 默认 compose 把 MQTT 暴露在 127.0.0.1:1883；本文件改为绑定全部 IPv4 接口，
+# 让同一局域网内的设备可以直连。PostgreSQL、SeaweedFS、HTTP/MCP 仍只绑本机。
+# dev-only，禁止用于生产。
+services:
+  broker:
+    ports: !override
+      - "0.0.0.0:1883:1883"

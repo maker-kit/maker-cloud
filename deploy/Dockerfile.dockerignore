@@ -1,0 +1,4 @@
+# 构建上下文是 xt-line 工作区根：只放行 iot-server 镜像所需的两处源码。
+**
+!iot-kit/sdk/cloud-sdk/**
+!maker-kit/maker-cloud/services/iot/**

@@ -23,3 +23,8 @@ pgdata/
 .config.kiro
 .kiro/
 **/testdata/rapid/
+
+# iot 联调环境：秘密不入仓
+deploy/secrets/*
+!deploy/secrets/*.example
+deploy/.demo-env
