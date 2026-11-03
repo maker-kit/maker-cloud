@@ -23,14 +23,43 @@
   端口 1883、8080、5432、9000；`.demo-env` 变量名与凭据生成逻辑；compose project 名仍为 `deploy`，
   因此 volume（`deploy_pg-data` 等）原样复用，数据未清。
 - 变化：
-  - iot-server 镜像构建上下文改为 `xt-line/` 工作区根（`context: ../../..`，`dockerfile: maker-kit/maker-cloud/deploy/Dockerfile`），
-    由 `deploy/Dockerfile.dockerignore` 收窄为 `iot-kit/sdk/cloud-sdk` 与 `services/iot`。本机没有 buildx，
-    故不使用 `additional_contexts`。
+  - iot-server 镜像构建上下文为 `services/iot/`（`context: ../services/iot`，`dockerfile: ../../deploy/Dockerfile`）。
+    cloud-sdk 经 `go mod vendor` 落在 `services/iot/vendor/`（已提交，提交 `514fa70`），Dockerfile 用 `-mod=vendor` 构建；
+    go.mod 的 `replace` 仅供本地开发（vendor 模式不读取）。
   - Dockerfile 构建入口改为 `./cmd/iot-server`，产物路径 `/app/iot-server` 不变。
+  - 对外名称：MCP server name `iot-cloud` → `iot`（sdk 提交 `%s`）；MQTT clientID 前缀 `iot-cloud-` 保持不动（兼容常量，改动等同协议变更）。
   - `demo-up.sh` 结尾提示的 E2E 路径与 `README-demo.md` 的 cloud-sdk 路径更新。
   - `maker-cloud/.gitignore` 增加 `deploy/secrets/*`（保留 `*.example`）与 `deploy/.demo-env`。
 - 首次在新目录执行 `./demo-up.sh --lan` 时，broker/seaweedfs/iot-server 容器会因 bind mount 源路径变化被重建
   （postgres 未重建），volume 保留。
+
+## 日常更新流程（cloud-sdk 改动 → re-vendor）
+
+```sh
+# 1. 在 iot-kit/sdk/cloud-sdk 修改并 go test ./... 通过，提交 sdk 仓
+# 2. 重新 vendor
+cd maker-kit/maker-cloud/services/iot
+go mod vendor
+go build ./... && go vet ./... && go test ./...
+# 3. 审阅并提交 vendor 的 diff（只应包含 cloud-sdk 及其依赖变化），提交信息注明 sdk commit hash
+git add -A vendor go.mod go.sum && git commit
+# 4. 重建部署
+cd ../../deploy && ./demo-up.sh --lan
+```
+
+cloud-sdk 打 tag 后：把 `replace` 删除、`require` 改为版本号，再 `go mod vendor`。
+
+## 回滚：删除 vendor，恢复 replace 构建
+
+```sh
+cd maker-kit/maker-cloud
+git rm -rq services/iot/vendor services/iot/.dockerignore
+# deploy/docker-compose.yml: context 改回 ../../..，dockerfile 改回 maker-kit/maker-cloud/deploy/Dockerfile
+# deploy/Dockerfile: 去掉 -mod=vendor，改回 COPY iot-kit/sdk/cloud-sdk 与 services/iot 两处（见提交 8260ff9 版本）
+git checkout 8260ff9 -- deploy/Dockerfile deploy/Dockerfile.dockerignore deploy/docker-compose.yml
+cd services/iot && go build ./...   # 经 replace 读取 ../../../../iot-kit/sdk/cloud-sdk
+```
+或直接 `git revert 514fa70`。
 
 ## 回滚路径
 
