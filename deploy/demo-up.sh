@@ -20,7 +20,7 @@ case "${1:-}" in
 用法: deploy/demo-up.sh [--lan]
 
   --lan   额外把 Mosquitto 暴露到 0.0.0.0:1883，供同一局域网设备联调。
-          dev-only；PostgreSQL、S3、HTTP/MCP 仍只绑定本机。
+          dev-only；PostgreSQL、HTTP/MCP 仍只绑定本机；S3 在 dev compose 中对局域网开放。
 EOF
         exit 0
         ;;
@@ -204,6 +204,12 @@ if [ "$USE_LAN" -eq 1 ]; then
     }
     IOT_DEMO_BROKER_LAN_URL="mqtt://$IOT_DEMO_LAN_IP:1883"
 fi
+# 预签名 URL 必须对宿主机/设备可达：iot-server 用同一可达地址签名（内部 Stat 与外部客户端同 host）。
+# 未探测到 LAN IP 时退回容器内名（仅容器内部可用，宿主不可达）。
+if [ -n "$IOT_DEMO_LAN_IP" ]; then
+    IOT_S3_ENDPOINT="${IOT_S3_ENDPOINT:-http://$IOT_DEMO_LAN_IP:9000}"
+fi
+export IOT_S3_ENDPOINT
 
 for name in \
     IOT_TEST_BROKER_URL \

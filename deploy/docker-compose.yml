@@ -64,7 +64,8 @@ services:
       - -s3.config=/etc/seaweedfs/s3.json
       - -s3.port=8333
     ports:
-      - "127.0.0.1:9000:8333" # S3 API；现有测试沿用 9000
+      # dev-only：S3 对局域网开放，预签名 PUT/GET 才能被宿主机 Studio 与局域网真机访问。
+      - "0.0.0.0:9000:8333" # S3 API；现有测试沿用 9000
     volumes:
       - seaweedfs-data:/data
       - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
@@ -122,7 +123,7 @@ services:
       IOT_BROKER_URL: "mqtt://broker:1883"
       IOT_BROKER_USERNAME: "cloud"
       IOT_BROKER_PASSWORD_FILE: "/run/secrets/broker_password"
-      IOT_S3_ENDPOINT: "http://seaweedfs:8333"
+      IOT_S3_ENDPOINT: "${IOT_S3_ENDPOINT:-http://seaweedfs:8333}"
       IOT_S3_REGION: "us-east-1"
       IOT_S3_BUCKET: "iot-private"
       IOT_S3_PATH_STYLE: "true"
