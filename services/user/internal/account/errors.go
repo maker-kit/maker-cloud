@@ -18,4 +18,7 @@ var (
 
 	// ErrNotFound：Repository 内部用——按名/按 ID 查不到。核把登录路径的 ErrNotFound 收敛为 ErrInvalidCredentials。
 	ErrNotFound = errors.New("account: 账号不存在")
+
+	// ErrInvalidPagination：公开用户目录只接受非负 offset 与受限 page size。
+	ErrInvalidPagination = errors.New("account: 分页参数无效")
 )

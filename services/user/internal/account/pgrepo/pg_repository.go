@@ -54,6 +54,32 @@ func (r *PgAccountRepository) FindByID(ctx context.Context, userID string) (acco
 	return scanOne(r.pool.QueryRow(ctx, q, userID))
 }
 
+func (r *PgAccountRepository) ListPublicProfiles(ctx context.Context, offset, limit int) ([]account.Profile, error) {
+	const q = `
+		SELECT user_id, name, display_name
+		FROM accounts
+		ORDER BY created_at, user_id
+		OFFSET $1 LIMIT $2`
+	rows, err := r.pool.Query(ctx, q, offset, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []account.Profile{}
+	for rows.Next() {
+		var profile account.Profile
+		if err := rows.Scan(&profile.UserID, &profile.Name, &profile.DisplayName); err != nil {
+			return nil, err
+		}
+		out = append(out, profile)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *PgAccountRepository) UpdateProfile(ctx context.Context, userID string, patch account.ProfilePatch) (account.AccountRecord, error) {
 	// 只有提供的字段才改（COALESCE 到现值）。updated_at 一并刷新。
 	const q = `

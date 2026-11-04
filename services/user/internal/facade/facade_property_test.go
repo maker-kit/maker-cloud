@@ -49,6 +49,10 @@ func (s *spyCore) UpdateProfile(_ context.Context, token string, patch account.P
 	s.record("UpdateProfile", token, dn)
 	return account.Profile{UserID: "u", Name: "n", DisplayName: dn}, nil
 }
+func (s *spyCore) ListPublicUsers(_ context.Context, offset, limit int) (account.PublicUserPage, error) {
+	s.record("ListPublicUsers")
+	return account.PublicUserPage{Users: []account.Profile{}, Offset: offset, Limit: limit}, nil
+}
 func (s *spyCore) VerificationContract(_ context.Context) (account.Contract, error) {
 	s.record("VerificationContract")
 	return account.Contract{Algorithm: "EdDSA", PublicKey: "pk", UserIDClaim: "sub"}, nil

@@ -30,6 +30,8 @@ func setMinimalConfigEnv(t *testing.T) {
 		"AWS_SESSION_TOKEN",
 		"IOT_PRESIGN_DEFAULT_TTL",
 		"IOT_PRESIGN_MAX_TTL",
+		"IOT_ADMIN_ENABLED",
+		"IOT_ADMIN_USER_MCP_URL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -75,7 +77,7 @@ func TestLoadConfigMasksPasswordFileErrors(t *testing.T) {
 }
 
 func TestLoadConfigRejectsUnsafeMCPPath(t *testing.T) {
-	for _, value := range []string{"/", "/healthz", "/v1", "/v1/devices", "mcp", "/mcp/", "/mcp?x=1"} {
+	for _, value := range []string{"/", "/healthz", "/v1", "/v1/devices", "/admin", "/admin/mcp", "mcp", "/mcp/", "/mcp?x=1"} {
 		t.Run(value, func(t *testing.T) {
 			setMinimalConfigEnv(t)
 			t.Setenv("IOT_MCP_PATH", value)
@@ -86,8 +88,8 @@ func TestLoadConfigRejectsUnsafeMCPPath(t *testing.T) {
 	}
 }
 
-func TestPublicHandlerExposesHTTPMCPAndHealth(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp")
+func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil)
 	cases := []struct {
 		name   string
 		method string
@@ -98,6 +100,7 @@ func TestPublicHandlerExposesHTTPMCPAndHealth(t *testing.T) {
 		{name: "mcp", method: http.MethodPost, target: "/mcp", status: http.StatusUnauthorized},
 		{name: "http register reaches facade", method: http.MethodPost, target: "/v1/devices", status: http.StatusUnauthorized},
 		{name: "http list reaches facade", method: http.MethodGet, target: "/v1/devices", status: http.StatusUnauthorized},
+		{name: "admin page", method: http.MethodGet, target: "/admin/", status: http.StatusOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,6 +110,38 @@ func TestPublicHandlerExposesHTTPMCPAndHealth(t *testing.T) {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
 			}
 		})
+	}
+}
+
+func TestPublicHandlerHidesAdminOutsideDev(t *testing.T) {
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestLoadConfigRejectsAdminUserURLOutsideDev(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("IOT_ENV", "prod")
+	t.Setenv("IOT_BROKER_URL", "mqtts://broker:8883")
+	t.Setenv("IOT_ADMIN_ENABLED", "true")
+	t.Setenv("IOT_ADMIN_USER_MCP_URL", "http://127.0.0.1:8081")
+	_, err := loadConfig()
+	if err == nil || !strings.Contains(err.Error(), "IOT_ADMIN_ENABLED is dev-only") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLoadConfigDefaultsAdminOff(t *testing.T) {
+	setMinimalConfigEnv(t)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AdminEnabled {
+		t.Fatal("admin must default off")
 	}
 }
 

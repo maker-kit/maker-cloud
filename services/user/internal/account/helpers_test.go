@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"sort"
 	"sync"
 	"time"
 
@@ -18,9 +19,9 @@ import (
 // ——— 内存 Repository：PBT 用，与 I/O 解耦，复刻 name UNIQUE 与 ErrNotFound 语义 ———
 
 type memRepo struct {
-	mu       sync.Mutex
-	byID     map[string]account.AccountRecord
-	byName   map[string]string // name -> userID
+	mu     sync.Mutex
+	byID   map[string]account.AccountRecord
+	byName map[string]string // name -> userID
 }
 
 func newMemRepo() *memRepo {
@@ -56,6 +57,32 @@ func (m *memRepo) FindByID(_ context.Context, userID string) (account.AccountRec
 		return account.AccountRecord{}, account.ErrNotFound
 	}
 	return rec, nil
+}
+
+func (m *memRepo) ListPublicProfiles(_ context.Context, offset, limit int) ([]account.Profile, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	records := make([]account.AccountRecord, 0, len(m.byID))
+	for _, record := range m.byID {
+		records = append(records, record)
+	}
+	sort.Slice(records, func(i, j int) bool {
+		if records[i].CreatedAt.Equal(records[j].CreatedAt) {
+			return records[i].UserID < records[j].UserID
+		}
+		return records[i].CreatedAt.Before(records[j].CreatedAt)
+	})
+	if offset >= len(records) {
+		return []account.Profile{}, nil
+	}
+	end := min(offset+limit, len(records))
+	out := make([]account.Profile, 0, end-offset)
+	for _, record := range records[offset:end] {
+		out = append(out, account.Profile{
+			UserID: record.UserID, Name: record.Name, DisplayName: record.DisplayName,
+		})
+	}
+	return out, nil
 }
 
 func (m *memRepo) UpdateProfile(_ context.Context, userID string, patch account.ProfilePatch) (account.AccountRecord, error) {

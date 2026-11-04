@@ -166,7 +166,7 @@ user 签发、community / collab 读取的 JWT，其 Claims 形状三方必须�
 
 | service | 已审 design 路径 | 该 design 负责的设计范围（顶层不重述） |
 |---|---|---|
-| user | `services/user/docs/spec/mvp-account/design.md` | Account 领域核三层分层、5 个 MCP tool 接口、accounts 表数据模型、argon2id 密码哈希决策、EdDSA JWT 契约与 Claims 结构、错误集、14 条 Correctness Properties、测试策略、依赖清单 |
+| user | `services/user/docs/spec/mvp-account/design.md` | Account 领域核三层分层、5 个基础 MCP tool + dev-only 公开用户列表、accounts 表数据模型、argon2id 密码哈希决策、EdDSA JWT 契约与 Claims 结构、错误集、14 条 Correctness Properties、测试策略、依赖清单 |
 | community | `services/community/docs/spec/mvp-gallery/design.md` | Work 领域核三层分层、4 个 MCP tool 接口、works 表数据模型、删除归属校验、本地验签（只验不签）、错误集、13 条 Correctness Properties、测试策略、依赖清单 |
 | collab | `services/collab/docs/spec/mvp-sync/design.md` | Sync_Object 领域核三层分层、3 个 MCP tool 接口、sync_objects 表数据模型、版本 CAS 乐观并发裁决、数据隔离、本地验签（只验不签）、错误集、12 条 Correctness Properties、测试策略、依赖清单 |
 

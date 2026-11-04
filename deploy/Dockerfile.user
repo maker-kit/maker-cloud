@@ -1,0 +1,19 @@
+# user-service image. The module pins all dependencies in go.mod/go.sum.
+FROM golang:1.27.3-alpine AS build
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . ./
+
+ENV CGO_ENABLED=0
+RUN go build -trimpath -o /out/user-service ./cmd/user-service
+
+FROM alpine:3.21.2
+RUN adduser -D -u 10002 maker-user
+WORKDIR /app
+COPY --from=build /out/user-service /app/user-service
+USER maker-user
+
+EXPOSE 8081
+ENTRYPOINT ["/app/user-service"]

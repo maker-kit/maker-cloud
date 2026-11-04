@@ -50,6 +50,43 @@ services:
       retries: 10
     restart: unless-stopped
 
+  user-postgres:
+    image: postgres:16.10-alpine
+    container_name: maker-user-postgres
+    profiles: ["dev"]
+    environment:
+      POSTGRES_DB: maker_user
+      POSTGRES_USER: maker_user
+      POSTGRES_PASSWORD: "${USER_POSTGRES_PASSWORD:-dev-user-pg-pass}"
+    volumes:
+      - user-pg-data:/var/lib/postgresql/data
+      - ../services/user/migrations/0001_accounts.sql:/docker-entrypoint-initdb.d/0001_accounts.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maker_user -d maker_user"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  user-service:
+    build:
+      context: ../services/user
+      dockerfile: ../../deploy/Dockerfile.user
+    container_name: maker-user-service
+    profiles: ["dev"]
+    depends_on:
+      user-postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      USER_ENV: "dev"
+      USER_LISTEN_ADDR: ":8081"
+      USER_DATABASE_URL: "postgres://maker_user:${USER_POSTGRES_PASSWORD:-dev-user-pg-pass}@user-postgres:5432/maker_user?sslmode=disable"
+      USER_SIGNING_PRIVATE_KEY: "${USER_SIGNING_PRIVATE_KEY:?USER_SIGNING_PRIVATE_KEY is required}"
+      USER_ADMIN_LIST_ENABLED: "true"
+    restart: unless-stopped
+
   seaweedfs:
     image: chrislusf/seaweedfs:4.51
     container_name: iot-seaweedfs
@@ -131,6 +168,9 @@ services:
       AWS_SECRET_ACCESS_KEY: "dev-minio-pass"
       IOT_PRESIGN_DEFAULT_TTL: "15m"
       IOT_PRESIGN_MAX_TTL: "60m"
+      # 本机 demo 部署显式开启；代码默认关闭，prod 配置会拒绝开启。
+      IOT_ADMIN_ENABLED: "true"
+      IOT_ADMIN_USER_MCP_URL: "http://user-service:8081"
     secrets:
       - broker_password
     restart: unless-stopped
@@ -144,4 +184,5 @@ volumes:
   broker-dynsec:
   broker-data:
   pg-data:
+  user-pg-data:
   seaweedfs-data:

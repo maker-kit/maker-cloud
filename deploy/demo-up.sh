@@ -168,6 +168,9 @@ if [ ! -f "$SECRET_FILE" ]; then
     TMP_SECRET=
 fi
 chmod 600 "$SECRET_FILE"
+# 本轮不接登录，dev 签名 key 无持久化必要；只在当前脚本进程与 Compose 子进程间传递。
+USER_SIGNING_PRIVATE_KEY="${USER_SIGNING_PRIVATE_KEY:-$(openssl genpkey -algorithm ED25519 2>/dev/null)}"
+export USER_SIGNING_PRIVATE_KEY
 IOT_TEST_CLOUD_USER="${IOT_TEST_CLOUD_USER:-cloud}"
 IOT_TEST_CLOUD_PASSWORD=$(sed -n '1p' "$SECRET_FILE")
 [ -n "$IOT_TEST_CLOUD_PASSWORD" ] || {
@@ -280,4 +283,6 @@ else
     echo "  MQTT: $IOT_TEST_BROKER_URL (127.0.0.1 only)"
 fi
 echo "  HTTP/MCP: http://127.0.0.1:8080"
+echo "  Admin: http://127.0.0.1:8080/admin/ (dev-only)"
+echo "  User MCP: http://127.0.0.1:8081"
 echo "  E2E: cd $SCRIPT_DIR/../../../iot-kit/sdk/cloud-sdk && go test -p 1 -count=1 -run '^TestMQTTEndToEndFrameRoundTrip$' ./relay"

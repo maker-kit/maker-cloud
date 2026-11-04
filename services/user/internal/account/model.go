@@ -35,6 +35,16 @@ type Profile struct {
 	DisplayName string
 }
 
+// PublicUserPage is the bounded public account directory view used by the
+// dev-only local administrator. Profile structurally excludes credentials.
+type PublicUserPage struct {
+	Users      []Profile
+	Offset     int
+	Limit      int
+	HasMore    bool
+	NextOffset int
+}
+
 // ProfilePatch 是信息修改补丁。用指针区分「不改」(nil) 与「改为空串」(&"")。
 type ProfilePatch struct {
 	DisplayName *string

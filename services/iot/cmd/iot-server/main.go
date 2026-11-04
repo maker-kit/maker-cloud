@@ -18,6 +18,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path"
@@ -33,6 +34,8 @@ import (
 	mcpfacade "github.com/iot-kit/sdk/cloud-sdk/facade/mcp"
 	"github.com/iot-kit/sdk/cloud-sdk/identity"
 	"github.com/iot-kit/sdk/cloud-sdk/objectstore/s3store"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin/userclient"
 	iotauth "github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/auth"
 )
 
@@ -94,7 +97,11 @@ func run() error {
 
 	// —— HTTP 管理面与 MCP 门面复用同一 owner 接缝；/healthz 仅报告进程存活 ——
 	auth := iotauth.NewOwnerAuthenticator()
-	mux := newPublicHandler(cloud, auth, cfg.MCPPath)
+	var users admin.UserDirectory
+	if cfg.AdminUserMCPURL != "" {
+		users = userclient.NewMCPDirectory(cfg.AdminUserMCPURL)
+	}
+	mux := newPublicHandler(cloud, auth, cfg.MCPPath, cfg.AdminEnabled, users)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -137,6 +144,8 @@ type config struct {
 	S3SessionToken     string
 	PresignDefaultTTL  time.Duration
 	PresignMaxTTL      time.Duration
+	AdminEnabled       bool
+	AdminUserMCPURL    string
 }
 
 // loadConfig 从环境变量读取配置并做 prod 暴露面校验。
@@ -160,6 +169,8 @@ func loadConfig() (config, error) {
 		S3SessionToken:     os.Getenv("AWS_SESSION_TOKEN"),
 		PresignDefaultTTL:  envDuration("IOT_PRESIGN_DEFAULT_TTL", core.DefaultPresignTTL),
 		PresignMaxTTL:      envDuration("IOT_PRESIGN_MAX_TTL", core.MaxPresignTTL),
+		AdminEnabled:       envBool("IOT_ADMIN_ENABLED", false),
+		AdminUserMCPURL:    os.Getenv("IOT_ADMIN_USER_MCP_URL"),
 	}
 
 	if strings.TrimSpace(c.DatabaseURL) == "" {
@@ -169,7 +180,19 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("IOT_S3_BUCKET is required")
 	}
 	if !validMCPPath(c.MCPPath) {
-		return config{}, errors.New("IOT_MCP_PATH must be one clean absolute path other than / or /healthz")
+		return config{}, errors.New("IOT_MCP_PATH must be one clean absolute path outside reserved /healthz, /v1, and /admin routes")
+	}
+	if c.AdminEnabled && c.Env != "dev" {
+		return config{}, errors.New("IOT_ADMIN_ENABLED is dev-only")
+	}
+	if c.AdminUserMCPURL != "" {
+		if !c.AdminEnabled {
+			return config{}, errors.New("IOT_ADMIN_USER_MCP_URL requires IOT_ADMIN_ENABLED")
+		}
+		parsed, err := url.Parse(c.AdminUserMCPURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return config{}, errors.New("IOT_ADMIN_USER_MCP_URL must be an absolute HTTP URL")
+		}
 	}
 
 	if c.BrokerPasswordFile != "" {
@@ -198,8 +221,15 @@ func (c config) channelConfig() channel.MQTTConfig {
 	}
 }
 
-func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string) http.Handler {
+func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory) http.Handler {
 	mux := http.NewServeMux()
+	if enableAdmin {
+		adminService := admin.NewService(service, users)
+		adminHTTP := admin.NewHTTPHandler(adminService)
+		mux.Handle("/admin/mcp", admin.NewMCPHandler(adminService))
+		mux.Handle("/admin", adminHTTP)
+		mux.Handle("/admin/", adminHTTP)
+	}
 	mux.Handle("/", httpfacade.New(service, auth))
 	mux.Handle(mcpPath, mcpfacade.New(service, auth))
 	return mux
@@ -208,6 +238,7 @@ func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mc
 func validMCPPath(value string) bool {
 	if value == "" || value == "/" || value == "/healthz" ||
 		value == "/v1" || strings.HasPrefix(value, "/v1/") ||
+		value == "/admin" || strings.HasPrefix(value, "/admin/") ||
 		strings.HasSuffix(value, "/") {
 		return false
 	}

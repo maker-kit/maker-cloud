@@ -49,6 +49,19 @@ type verificationContractOut struct {
 	UserIDClaim string `json:"user_id_claim"`
 }
 
+type listPublicUsersIn struct {
+	Offset int `json:"offset" jsonschema:"从 0 开始的偏移量"`
+	Limit  int `json:"limit" jsonschema:"每页数量，0 使用默认值，最大 100"`
+}
+
+type listPublicUsersOut struct {
+	Users      []profileOut `json:"users"`
+	Offset     int          `json:"offset"`
+	Limit      int          `json:"limit"`
+	HasMore    bool         `json:"has_more"`
+	NextOffset int          `json:"next_offset"`
+}
+
 // ——— 5 个 handler：解参由 SDK 完成，这里只「调 core → 译结果」，零业务判定 ———
 
 func (s *MCPServer) handleRegister(ctx context.Context, _ *mcp.CallToolRequest, in registerIn) (*mcp.CallToolResult, registerOut, error) {
@@ -95,6 +108,24 @@ func (s *MCPServer) handleVerificationContract(ctx context.Context, _ *mcp.CallT
 	}, nil
 }
 
+func (s *MCPServer) handleListPublicUsers(ctx context.Context, _ *mcp.CallToolRequest, in listPublicUsersIn) (*mcp.CallToolResult, listPublicUsersOut, error) {
+	page, err := s.core.ListPublicUsers(ctx, in.Offset, in.Limit)
+	if err != nil {
+		return errResult(err), listPublicUsersOut{}, nil
+	}
+	users := make([]profileOut, 0, len(page.Users))
+	for _, profile := range page.Users {
+		users = append(users, toProfileOut(profile))
+	}
+	return nil, listPublicUsersOut{
+		Users:      users,
+		Offset:     page.Offset,
+		Limit:      page.Limit,
+		HasMore:    page.HasMore,
+		NextOffset: page.NextOffset,
+	}, nil
+}
+
 func toProfileOut(p account.Profile) profileOut {
 	return profileOut{UserID: p.UserID, Name: p.Name, DisplayName: p.DisplayName}
 }
@@ -108,7 +139,8 @@ func errResult(err error) *mcp.CallToolResult {
 	case errors.Is(err, account.ErrFieldMissing),
 		errors.Is(err, account.ErrNameTaken),
 		errors.Is(err, account.ErrInvalidCredentials),
-		errors.Is(err, account.ErrInvalidToken):
+		errors.Is(err, account.ErrInvalidToken),
+		errors.Is(err, account.ErrInvalidPagination):
 		// 用核定义的对外文案
 	default:
 		msg = "account: 服务内部错误"

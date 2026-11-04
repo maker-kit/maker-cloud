@@ -4,7 +4,7 @@
 
 按 design 的三层单向依赖（facade → account → repository 抽象 ← pgrepo）增量落地，组装点唯一落在 `cmd/user-service/main.go`。实现语言 **Go 1.27+**，依赖按 design「依赖清单」精确 pin（`=x.y.z`，不开 caret）。
 
-执行顺序遵循测试驱动：先接口/模型/错误集 → 核逻辑 + 对应 PBT（内存 Repository/Hasher/Signer + 假 Clock，不依赖 docker，必须真绿）→ pgx 实现 + 容器化集成测试（无 docker 时如实标「待验证」，不影响核 PBT 全绿）→ 门面 5 个 tool → 配置 fail fast → 组装 + 端到端 + 静态依赖硬门 → build+test 全绿收口。
+执行顺序遵循测试驱动：先接口/模型/错误集 → 核逻辑 + 对应 PBT（内存 Repository/Hasher/Signer + 假 Clock，不依赖 docker，必须真绿）→ pgx 实现 + 容器化集成测试（无 docker 时如实标「待验证」，不影响核 PBT 全绿）→ 门面 5 个基础 tool → 配置 fail fast → 组装 + 端到端 + 静态依赖硬门 → build+test 全绿收口。后续批准的 dev-only `account.list_public_users` 复用同一分层与门面，不改变这 5 个基础能力。
 
 三道架构硬门贯穿本计划：
 - **静态依赖硬门**：`internal/account`（核）不得 import 任何 MCP 包、不得 import pgx、不得 import community/collab；自动化可跑（Task 11.1）。
@@ -154,9 +154,9 @@
     - _Requirements: 6.1, 6.2, 6.3_
 
 - [ ] 9. 实现 MCP_Facade（壳薄，零业务判定）
-  - [~] 9.1 实现 MCPServer 与 5 个 tool handler
+  - [~] 9.1 实现 MCPServer 与 5 个基础 tool handler
     - `internal/facade/server.go`：`MCPServer{core account.Account}`、`NewMCPServer`、`Serve(ctx, TransportConfig)`（`modelcontextprotocol/go-sdk` 起 streamable HTTP MCP server）
-    - `internal/facade/tools.go`：注册 `account.register`/`account.login`/`account.get_profile`/`account.update_profile`/`account.verification_contract` 五个 tool，每个 handler 仅「解参→调 core→译结果」，核错误映射为 MCP isError，不泄露内部细节，无业务分支
+    - `internal/facade/tools.go`：注册 `account.register`/`account.login`/`account.get_profile`/`account.update_profile`/`account.verification_contract` 五个基础 tool；dev-only 公开用户列表沿用同一委派规则。每个 handler 仅「解参→调 core→译结果」，核错误映射为 MCP isError，不泄露内部细节，无业务分支
     - _Requirements: 1.1, 1.2, 1.3, 1.4_
 
   - [ ]* 9.2 门面单元/属性测试

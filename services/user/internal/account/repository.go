@@ -14,6 +14,8 @@ type Repository interface {
 	FindByName(ctx context.Context, name string) (AccountRecord, error)
 	// FindByID 按 user_id 查；不存在返回 ErrNotFound。
 	FindByID(ctx context.Context, userID string) (AccountRecord, error)
+	// ListPublicProfiles 只读取公开列，绝不把 password_hash 装入结果。
+	ListPublicProfiles(ctx context.Context, offset, limit int) ([]Profile, error)
 	// UpdateProfile 按 user_id 应用补丁并返回更新后的记录；不存在返回 ErrNotFound。
 	UpdateProfile(ctx context.Context, userID string, patch ProfilePatch) (AccountRecord, error)
 }

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maker Cloud 本机管理</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <header class="masthead">
+    <div>
+      <p class="eyebrow">LOCAL CONTROL / DEV ONLY</p>
+      <h1>Maker Cloud<br><span>本机管理台</span></h1>
+    </div>
+    <div class="scope-card">
+      <span class="scope-label">当前写入范围</span>
+      <strong id="owner-id">demo-owner</strong>
+      <p>固定 dev-only owner。账号用户、IoT owner 与 App 授权是三个不同概念。</p>
+    </div>
+  </header>
+
+  <main>
+    <section id="system-state" class="notice loading" aria-live="polite">
+      <span class="notice-dot"></span>
+      <div><strong>正在读取真实服务数据</strong><p>不会填充示例数据。</p></div>
+      <button id="refresh" type="button">刷新</button>
+    </section>
+
+    <section class="panel identity-panel">
+      <div class="section-heading">
+        <div><p class="index">01 / 身份边界</p><h2>账号用户</h2></div>
+        <span id="user-source" class="badge neutral">检查中</span>
+      </div>
+      <p id="identity-note" class="section-note">账号用户与 IoT owner 尚未建立身份映射。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>公开标识</th><th>账号名</th><th>显示名</th></tr></thead>
+          <tbody id="users-body"><tr><td colspan="3" class="empty">正在加载...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <div><p class="index">02 / 归属</p><h2>设备绑定</h2></div>
+        <span id="device-count" class="count">—</span>
+      </div>
+      <form id="bind-device" class="action-form">
+        <label><span>设备标识</span><input name="device_id" required maxlength="128" placeholder="例如 device:A" autocomplete="off"></label>
+        <div class="form-context"><span>绑定方向</span><strong>设备 → demo-owner</strong></div>
+        <button type="submit">绑定设备</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>设备</th><th>owner</th><th>状态</th><th>更新时间</th></tr></thead>
+          <tbody id="devices-body"><tr><td colspan="4" class="empty">正在加载...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <div><p class="index">03 / 应用</p><h2>App 列表</h2></div>
+        <span id="app-count" class="count">—</span>
+      </div>
+      <p class="section-note">这里只展示当前 owner 下已注册的 App；本页不创建 App。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>App</th><th>owner</th><th>状态</th><th>更新时间</th></tr></thead>
+          <tbody id="apps-body"><tr><td colspan="4" class="empty">正在加载...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel grants-panel">
+      <div class="section-heading">
+        <div><p class="index">04 / 数据方向</p><h2>App ↔ 设备授权</h2></div>
+        <span id="grant-count" class="count">—</span>
+      </div>
+      <form id="put-grant" class="grant-form">
+        <label><span>App</span><select name="app_id" required><option value="">请先加载 App</option></select></label>
+        <label><span>设备</span><select name="device_id" required><option value="">请先绑定设备</option></select></label>
+        <fieldset>
+          <legend>允许方向（至少一项）</legend>
+          <label><input type="checkbox" name="app_to_device"> App → 设备</label>
+          <label><input type="checkbox" name="device_to_app"> 设备 → App</label>
+        </fieldset>
+        <button type="submit">保存授权</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>App</th><th>设备</th><th>App → 设备</th><th>设备 → App</th><th>操作</th></tr></thead>
+          <tbody id="grants-body"><tr><td colspan="5" class="empty">正在加载...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="action-status" class="toast" role="status" aria-live="polite"></div>
+  <footer><span>DEV-ONLY / NO LOGIN</span><span>数据源：services/iot + services/user MCP</span></footer>
+  <script src="./app.js" defer></script>
+</body>
+</html>

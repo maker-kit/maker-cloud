@@ -57,9 +57,9 @@ graph TD
 
 ### 层一：MCP_Facade（壳）
 
-职责：起 streamable HTTP MCP server；注册 5 个 tool；把每个 tool 调用的入参解成核的请求结构，调核，把核的返回/错误翻译回 MCP 结果。**不做任何账号业务判定**（判定全在核）。
+职责：起 streamable HTTP MCP server；注册 5 个基础 tool；dev 配置可显式增加公开用户列表 tool。每个调用都只把入参解成核的请求结构，调核，把核的返回/错误翻译回 MCP 结果。**不做任何账号业务判定**（判定全在核）。
 
-对外 5 个 MCP tool（对应 5 项对外能力）：
+对外 5 个基础 MCP tool，加一个 dev-only 可选 tool：
 
 | tool name | 对应能力 | 委派到 Core |
 |---|---|---|
@@ -68,6 +68,11 @@ graph TD
 | `account.get_profile` | 账号信息读（Req 4.1） | `GetProfile` |
 | `account.update_profile` | 账号信息改（Req 4.2） | `UpdateProfile` |
 | `account.verification_contract` | 获取验签公钥与契约（Req 5.1/5.2） | `VerificationContract` |
+| `account.list_public_users`（dev 显式启用） | 受限分页读取公开账号资料（Req 1A） | `ListPublicUsers` |
+
+公开用户列表默认关闭，只允许 `USER_ENV=dev` 且
+`USER_ADMIN_LIST_ENABLED=true` 时注册；单页最多 100。Repository 查询只选择
+`user_id/name/display_name`，因此密码哈希、token 与密钥不进入返回形状。
 
 门面接口（Go）：
 
@@ -107,6 +112,7 @@ type Account interface {
     // 门面只负责把 raw token 透传给核，核内先验签再执行。
     GetProfile(ctx context.Context, token string) (Profile, error)
     UpdateProfile(ctx context.Context, token string, patch ProfilePatch) (Profile, error)
+    ListPublicUsers(ctx context.Context, offset, limit int) (PublicUserPage, error)
     VerificationContract(ctx context.Context) (Contract, error)
 }
 
@@ -448,11 +454,11 @@ services/user/
 │   └── user-service/
 │       └── main.go              # 唯一组装点：装配 Config→pgxpool→PgRepo→Core→MCPServer，起 Serve
 ├── internal/
-│   ├── facade/                  # 壳：streamable HTTP MCP server + 5 个 tool handler
+│   ├── facade/                  # 壳：streamable HTTP MCP server + 基础 tool + 可选 dev 用户目录
 │   │   ├── server.go            # MCPServer, NewMCPServer, Serve
-│   │   └── tools.go             # 5 个 tool 的解参/委派/译结果（无业务判定）
+│   │   └── tools.go             # tool 的解参/委派/译结果（无业务判定）
 │   ├── account/                 # 核：Account 领域核（核重所在）
-│   │   ├── account.go           # Account 接口 + 实现（Register/Login/GetProfile/UpdateProfile/VerificationContract）
+│   │   ├── account.go           # Account 接口 + 实现（含受限公开用户分页）
 │   │   ├── model.go             # AccountRecord/Profile/ProfilePatch/Claims/Contract/Result 结构
 │   │   ├── errors.go            # ErrFieldMissing/ErrNameTaken/ErrInvalidCredentials/ErrInvalidToken
 │   │   ├── repository.go        # Repository 接口（持久化抽象）

@@ -41,6 +41,18 @@ MVP 只做立住这条链路所必需的能力。第三方 OAuth、MFA、找回�
 4. THE MCP_Facade SHALL NOT 承载注册、登录或账号信息的业务判定逻辑。
 5. THE Account_Core SHALL 独立于 MCP 协议运行，使账号逻辑不感知传输形态。
 
+### Requirement 1A: dev-only 公开用户目录
+
+**User Story:** 作为本机管理页，我想分页读取账号的公开标识，这样能查看真实账号而不接触凭据。
+
+#### Acceptance Criteria
+
+1. WHEN dev 配置显式开启公开用户目录, THE MCP_Facade SHALL 提供 `account.list_public_users` tool。
+2. THE Account_Core SHALL 将单页数量限制为最多 100，并拒绝负 offset 或越界 limit。
+3. THE Repository SHALL 只查询并返回 `user_id`、`name`、`display_name`，不读取或返回密码哈希、token、密钥。
+4. WHEN 配置未显式开启或环境不是 dev, THE User_Service SHALL NOT 暴露该 tool。
+5. THE User_Service SHALL 默认监听 loopback；容器部署显式改为内部监听时，宿主端口仍只映射 loopback。
+
 ### Requirement 2: 注册账号
 
 **User Story:** 作为新用户，我想用账号名和密码注册，这样我能获得一个在 maker-cloud 全局唯一的身份。
@@ -115,6 +127,7 @@ MVP 只做立住这条链路所必需的能力。第三方 OAuth、MFA、找回�
 ### 本次 MVP 做（核心链路）
 
 - Requirement 1：MCP tool 门面（对外唯一形态）。
+- Requirement 1A：显式启用的 dev-only 公开用户目录（本机管理用途）。
 - Requirement 2：注册。
 - Requirement 3：登录 + 签发 user_id 与 JWT。
 - Requirement 4：账号基本信息读 / 改。

@@ -44,7 +44,11 @@ func main() {
 
 	// 组装：核 ← 三实现；门面 ← 核。
 	core := account.NewAccountCore(repo, hasher, signer, clk)
-	server := facade.NewMCPServer(core)
+	options := []facade.Option{}
+	if cfg.AdminListEnabled {
+		options = append(options, facade.WithPublicUserList())
+	}
+	server := facade.NewMCPServer(core, options...)
 
 	log.Printf("user-service 监听 %s（TLS=%v）", cfg.ListenAddr, cfg.TLS)
 	if err := server.Serve(ctx, facade.TransportConfig{

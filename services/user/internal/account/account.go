@@ -16,8 +16,14 @@ type Account interface {
 	// GetProfile / UpdateProfile 入参是 raw token——核内先验签取 user_id 再执行，门面不验签。
 	GetProfile(ctx context.Context, token string) (Profile, error)
 	UpdateProfile(ctx context.Context, token string, patch ProfilePatch) (Profile, error)
+	ListPublicUsers(ctx context.Context, offset, limit int) (PublicUserPage, error)
 	VerificationContract(ctx context.Context) (Contract, error)
 }
+
+const (
+	DefaultPublicUserPageSize = 50
+	MaxPublicUserPageSize     = 100
+)
 
 // core 是 Account 的实现。它只持有三个下层抽象 + 一个 Clock，没有任何 MCP / pgx 类型。
 type core struct {
@@ -40,6 +46,37 @@ func NewAccountCore(repo Repository, hasher PasswordHasher, signer TokenSigner, 
 		tokenTTL: time.Hour,
 		issuer:   "maker-cloud/user",
 	}
+}
+
+// ListPublicUsers returns a deterministic bounded page containing public
+// account fields only. Exposure is gated in the transport assembly, while the
+// domain owns pagination validation and result shape.
+func (c *core) ListPublicUsers(ctx context.Context, offset, limit int) (PublicUserPage, error) {
+	if offset < 0 || limit < 0 || limit > MaxPublicUserPageSize {
+		return PublicUserPage{}, ErrInvalidPagination
+	}
+	if limit == 0 {
+		limit = DefaultPublicUserPageSize
+	}
+	profiles, err := c.repo.ListPublicProfiles(ctx, offset, limit+1)
+	if err != nil {
+		return PublicUserPage{}, err
+	}
+	hasMore := len(profiles) > limit
+	if hasMore {
+		profiles = profiles[:limit]
+	}
+	if profiles == nil {
+		profiles = []Profile{}
+	}
+	next := offset + len(profiles)
+	return PublicUserPage{
+		Users:      profiles,
+		Offset:     offset,
+		Limit:      limit,
+		HasMore:    hasMore,
+		NextOffset: next,
+	}, nil
 }
 
 // Register 注册：校验非空 → 哈希密码 → 本地生成 UUID → 落库（唯一冲突译 ErrNameTaken）。
