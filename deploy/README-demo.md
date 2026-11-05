@@ -96,6 +96,11 @@ IOT_DEMO_LAN_IP
 IOT_DEMO_BROKER_LAN_URL
 ```
 
+未显式设置 `IOT_DEMO_LAN_IP` 时，LAN 地址由 `demo-up.sh --lan` 每次运行时动态探测，
+不是永久配置。Mac 换网、DHCP 地址变化或网络接口切换后，必须先清除或更新旧的显式覆盖，
+再执行 `./demo-up.sh --lan` 并重新 `source .demo-env`；不要把某次观测到的 IP 或 broker URL
+写死到仓库、脚本或设备长期配置中。
+
 Mac 防火墙若弹出网络访问提示，只放行 Docker 的局域网入站连接。ESP32 只支持
 2.4 GHz Wi-Fi；设备与 Mac 必须在同一 LAN，且路由器不得开启客户端隔离。
 
