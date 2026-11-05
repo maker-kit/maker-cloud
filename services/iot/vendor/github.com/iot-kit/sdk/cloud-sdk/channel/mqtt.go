@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"strings"
@@ -21,7 +22,66 @@ var (
 	ErrPlaintextDisallowed = errors.New("channel: mqtts required")
 	ErrConnectTimeout      = errors.New("channel: connect timeout")
 	ErrInvalidConfig       = errors.New("channel: invalid MQTT config")
+	ErrIngressQueueFull    = errors.New("channel: MQTT ingress queue full")
+	ErrIngressClosed       = errors.New("channel: MQTT ingress dispatcher closed")
 )
+
+const mqttIngressQueueCapacity = 256
+
+type ingressMessage struct {
+	topic   string
+	payload []byte
+	handler func(topic string, payload []byte)
+}
+
+type ingressDispatcher struct {
+	mu     sync.Mutex
+	closed bool
+	queue  chan ingressMessage
+	done   chan struct{}
+}
+
+func newIngressDispatcher(capacity int) *ingressDispatcher {
+	d := &ingressDispatcher{
+		queue: make(chan ingressMessage, capacity),
+		done:  make(chan struct{}),
+	}
+	go func() {
+		defer close(d.done)
+		for msg := range d.queue {
+			msg.handler(msg.topic, msg.payload)
+		}
+	}()
+	return d
+}
+
+func (d *ingressDispatcher) enqueue(msg ingressMessage) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return ErrIngressClosed
+	}
+	select {
+	case d.queue <- msg:
+		return nil
+	default:
+		// Overflow is fail-closed: drain only the already accepted FIFO and
+		// reject every later delivery until the process recreates the channel.
+		d.closed = true
+		close(d.queue)
+		return ErrIngressQueueFull
+	}
+}
+
+func (d *ingressDispatcher) close() {
+	d.mu.Lock()
+	if !d.closed {
+		d.closed = true
+		close(d.queue)
+	}
+	d.mu.Unlock()
+	<-d.done
+}
 
 // MQTTConfig is deployment configuration for the cloud broker principal.
 type MQTTConfig struct {
@@ -39,6 +99,9 @@ type MQTTConfig struct {
 type MQTT struct {
 	client         mqtt.Client
 	publishTimeout time.Duration
+	ingress        *ingressDispatcher
+	shutdownOnce   sync.Once
+	shutdownDone   chan struct{}
 	mu             sync.RWMutex
 	subscriptions  map[string]func(topic string, payload []byte)
 }
@@ -75,6 +138,8 @@ func NewMQTT(ctx context.Context, cfg MQTTConfig) (*MQTT, error) {
 
 	m := &MQTT{
 		publishTimeout: cfg.PublishTimeout,
+		ingress:        newIngressDispatcher(mqttIngressQueueCapacity),
+		shutdownDone:   make(chan struct{}),
 		subscriptions:  make(map[string]func(topic string, payload []byte)),
 	}
 
@@ -90,6 +155,7 @@ func NewMQTT(ctx context.Context, cfg MQTTConfig) (*MQTT, error) {
 		SetKeepAlive(30 * time.Second).
 		SetPingTimeout(10 * time.Second).
 		SetOrderMatters(true).
+		SetAutoAckDisabled(true).
 		SetOnConnectHandler(func(client mqtt.Client) {
 			m.restoreSubscriptions(client)
 		})
@@ -97,6 +163,7 @@ func NewMQTT(ctx context.Context, cfg MQTTConfig) (*MQTT, error) {
 	if cfg.PasswordFile != "" {
 		password, err := readSecret(cfg.PasswordFile)
 		if err != nil {
+			m.ingress.close()
 			return nil, fmt.Errorf("%w: broker password file", ErrInvalidConfig)
 		}
 		opts.SetPassword(password)
@@ -104,6 +171,7 @@ func NewMQTT(ctx context.Context, cfg MQTTConfig) (*MQTT, error) {
 	if u.Scheme == "mqtts" {
 		tlsConfig, err := buildTLSConfig(u, cfg.CAFile)
 		if err != nil {
+			m.ingress.close()
 			return nil, err
 		}
 		opts.SetTLSConfig(tlsConfig)
@@ -112,9 +180,11 @@ func NewMQTT(ctx context.Context, cfg MQTTConfig) (*MQTT, error) {
 	client := mqtt.NewClient(opts)
 	token := client.Connect()
 	if !waitToken(ctx, token, cfg.ConnectTimeout) {
+		m.ingress.close()
 		return nil, ErrConnectTimeout
 	}
 	if err := token.Error(); err != nil {
+		m.ingress.close()
 		return nil, fmt.Errorf("connect broker: %w", err)
 	}
 	m.client = client
@@ -199,7 +269,20 @@ func (m *MQTT) Subscribe(filter string, handler func(topic string, payload []byt
 func (m *MQTT) subscribe(client mqtt.Client, filter string, handler func(topic string, payload []byte)) error {
 	token := client.Subscribe(filter, 1, func(_ mqtt.Client, msg mqtt.Message) {
 		body := append([]byte(nil), msg.Payload()...)
-		handler(msg.Topic(), body)
+		err := m.ingress.enqueue(ingressMessage{
+			topic:   msg.Topic(),
+			payload: body,
+			handler: handler,
+		})
+		if err != nil {
+			// Do not let the broker regard rejected QoS 1 ingress as accepted.
+			log.Printf("channel: enqueue ingress topic=%s: %v", msg.Topic(), err)
+			if errors.Is(err, ErrIngressQueueFull) {
+				go m.shutdown(err)
+			}
+			return
+		}
+		msg.Ack()
 	})
 	if !token.WaitTimeout(m.publishTimeout) {
 		return fmt.Errorf("subscribe %s: timeout", filter)
@@ -238,8 +321,23 @@ func (m *MQTT) restoreSubscriptionsWith(restore func(string, func(string, []byte
 }
 
 func (m *MQTT) Close() error {
-	m.client.Disconnect(250)
+	m.shutdown(nil)
 	return nil
+}
+
+func (m *MQTT) shutdown(cause error) {
+	m.shutdownOnce.Do(func() {
+		if cause != nil {
+			log.Printf("channel: MQTT ingress failed closed: %v; restart required", cause)
+		}
+		// Accepted ingress is drained while publishing is still available.
+		// Only then disconnect, leaving overflow and later deliveries unacked;
+		// a restart with the same persistent client ID can receive them again.
+		m.ingress.close()
+		m.client.Disconnect(250)
+		close(m.shutdownDone)
+	})
+	<-m.shutdownDone
 }
 
 func waitToken(ctx context.Context, token mqtt.Token, timeout time.Duration) bool {
