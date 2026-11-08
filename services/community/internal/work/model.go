@@ -7,16 +7,20 @@ import "time"
 
 // ArtifactRef 是产物引用：URL + 必要元信息，不含二进制本体（community 是作品社区不是对象存储）。
 type ArtifactRef struct {
-	URL      string `json:"url"`
-	Kind     string `json:"kind"`
-	MimeType string `json:"mime_type,omitempty"`
+	URL           string `json:"url"`
+	Kind          string `json:"kind"`
+	MimeType      string `json:"mime_type,omitempty"`
+	SHA256        string `json:"sha256,omitempty"`
+	SizeBytes     *int64 `json:"size_bytes,omitempty"`
+	FormatVersion *int   `json:"format_version,omitempty"`
 }
 
 // PublishInput 是发布入参：作品元信息 + 产物引用。不含发布者 user_id——身份只来自 JWT。
 type PublishInput struct {
-	Title       string
-	Description string
-	Artifacts   []ArtifactRef
+	ClientPublishID *string
+	Title           string
+	Description     string
+	Artifacts       []ArtifactRef
 }
 
 type PublishResult struct {
@@ -38,6 +42,7 @@ type ListResult struct {
 type WorkSummary struct {
 	WorkID          string
 	Title           string
+	Thumbnail       *ArtifactRef
 	PublisherUserID string
 	CreatedAt       time.Time
 }
@@ -59,6 +64,8 @@ type WorkRecord struct {
 	Description     string
 	Artifacts       []ArtifactRef
 	PublisherUserID string
+	ClientPublishID *string
+	RequestHash     *string
 	CreatedAt       time.Time
 }
 

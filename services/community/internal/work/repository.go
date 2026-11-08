@@ -9,6 +9,8 @@ import (
 type Repository interface {
 	// Create 落库一件 Work（含 work_id、发布者 user_id、元信息、产物引用）。
 	Create(ctx context.Context, w WorkRecord) error
+	// CreateIdempotent 原子创建新版 Studio Work；相同请求返回既有 work_id，不同请求返回冲突。
+	CreateIdempotent(ctx context.Context, w WorkRecord) (string, error)
 	// List 按过滤与分页返回摘要；分页参数已由核校验合法。
 	List(ctx context.Context, q ListQuery) ([]WorkSummary, error)
 	// FindByID 返回一件 Work 全量；不存在返回 ErrWorkNotFound。

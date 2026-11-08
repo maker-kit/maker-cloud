@@ -10,6 +10,12 @@ var (
 	// ErrFieldMissing：发布缺标题或缺产物引用。对外「标题与产物引用不能为空」。
 	ErrFieldMissing = errors.New("work: 标题与产物引用不能为空")
 
+	// ErrInvalidStudioPublish：带 client_publish_id 的新版 Studio 请求不满足严格产物契约。
+	ErrInvalidStudioPublish = errors.New("work: Studio 发布参数或产物元数据非法")
+
+	// ErrPublishConflict：同一发布者的 client_publish_id 已用于不同规范化请求。
+	ErrPublishConflict = errors.New("work: client_publish_id 已用于不同发布请求")
+
 	// ErrForbidden：删除时操作者 user_id ≠ 发布者 user_id。对外「无权删除该作品」。
 	ErrForbidden = errors.New("work: 无权删除该作品")
 

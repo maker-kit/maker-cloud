@@ -14,12 +14,13 @@
 # 用法：
 #   provision-principal.sh app    <app_id>    <password>
 #   provision-principal.sh device <device_id> <password>
+#   provision-principal.sh camera <camera_id> <password>
 #   printf '%s\n' <password> | provision-principal.sh app <app_id> -
 #
 # 需要环境变量 MOSQUITTO_ADMIN_USER / MOSQUITTO_ADMIN_PASSWORD 与可达的 broker。
 set -eu
 
-KIND="${1:?usage: provision-principal.sh <app|device> <id> <password>}"
+KIND="${1:?usage: provision-principal.sh <app|device|camera> <id> <password>}"
 ID="${2:?missing id}"
 PASSWORD="${3:?missing password}"
 if [ "$PASSWORD" = "-" ]; then
@@ -52,13 +53,13 @@ case "$KIND" in
         PUB_TOPIC="app/$ID/send"
         SUB_TOPIC="app/$ID/recv"
         ;;
-    device)
+    device|camera)
         USERNAME="device:$ID"
         PUB_TOPIC="iot/$ID/up"
         SUB_TOPIC="iot/$ID/down"
         ;;
     *)
-        echo "provision: kind must be 'app' or 'device', got '$KIND'" >&2
+        echo "provision: kind must be 'app', 'device', or 'camera', got '$KIND'" >&2
         exit 2
         ;;
 esac

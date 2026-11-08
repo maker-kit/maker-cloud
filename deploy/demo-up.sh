@@ -1,5 +1,5 @@
 #!/bin/sh
-# 启动 iot-cloud 联调环境，生成可 source 的测试环境并 provisioning 三个业务 principal。
+# 启动 maker-cloud 联调环境，生成可 source 的测试环境并 provisioning app/main/camera principal。
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -151,12 +151,45 @@ wait_for_server() {
     exit 1
 }
 
+wait_for_community() {
+    attempt=0
+    while [ "$attempt" -lt 90 ]; do
+        if curl -fsS --max-time 2 http://127.0.0.1:8082/healthz >/dev/null 2>&1; then
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    echo "demo-up: community-service /healthz did not become ready in 90s" >&2
+    docker logs --tail 100 maker-community-service >&2 || true
+    exit 1
+}
+
 provision_principal() {
     kind="$1"
     id="$2"
     password="$3"
     printf '%s\n' "$password" |
         docker exec -i iot-broker /mosquitto/dynsec/provision-principal.sh "$kind" "$id" -
+}
+
+ensure_iot_resource() {
+    method="$1"
+    path="$2"
+    body="$3"
+    status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' \
+        -X "$method" \
+        -H 'X-Iot-Owner-Id: demo-owner' \
+        -H 'Content-Type: application/json' \
+        --data "$body" \
+        "http://127.0.0.1:8080$path")
+    case "$status" in
+        200|201|409) return 0 ;;
+        *)
+            echo "demo-up: $method $path failed with HTTP $status" >&2
+            exit 1
+            ;;
+    esac
 }
 
 mkdir -p "$SCRIPT_DIR/secrets"
@@ -171,6 +204,8 @@ chmod 600 "$SECRET_FILE"
 # 本轮不接登录，dev 签名 key 无持久化必要；只在当前脚本进程与 Compose 子进程间传递。
 USER_SIGNING_PRIVATE_KEY="${USER_SIGNING_PRIVATE_KEY:-$(openssl genpkey -algorithm ED25519 2>/dev/null)}"
 export USER_SIGNING_PRIVATE_KEY
+COMMUNITY_VERIFICATION_PUBLIC_KEY="${COMMUNITY_VERIFICATION_PUBLIC_KEY:-$(printf '%s' "$USER_SIGNING_PRIVATE_KEY" | openssl pkey -pubout 2>/dev/null)}"
+export COMMUNITY_VERIFICATION_PUBLIC_KEY
 IOT_TEST_CLOUD_USER="${IOT_TEST_CLOUD_USER:-cloud}"
 IOT_TEST_CLOUD_PASSWORD=$(sed -n '1p' "$SECRET_FILE")
 [ -n "$IOT_TEST_CLOUD_PASSWORD" ] || {
@@ -183,6 +218,7 @@ validate_no_newline IOT_TEST_CLOUD_PASSWORD "$IOT_TEST_CLOUD_PASSWORD"
 load_saved_env_if_unset IOT_TEST_APP_A_PASSWORD
 load_saved_env_if_unset IOT_TEST_APP_B_PASSWORD
 load_saved_env_if_unset IOT_TEST_DEVICE_A_PASSWORD
+load_saved_env_if_unset IOT_TEST_CAMERA_A_PASSWORD
 load_saved_env_if_unset IOT_TEST_BROKER_URL
 load_saved_env_if_unset IOT_TEST_DATABASE_URL
 load_saved_env_if_unset IOT_TEST_S3_ENDPOINT
@@ -191,6 +227,7 @@ load_saved_env_if_unset IOT_TEST_S3_BUCKET
 IOT_TEST_APP_A_PASSWORD="${IOT_TEST_APP_A_PASSWORD:-$(generate_password)}"
 IOT_TEST_APP_B_PASSWORD="${IOT_TEST_APP_B_PASSWORD:-$(generate_password)}"
 IOT_TEST_DEVICE_A_PASSWORD="${IOT_TEST_DEVICE_A_PASSWORD:-$(generate_password)}"
+IOT_TEST_CAMERA_A_PASSWORD="${IOT_TEST_CAMERA_A_PASSWORD:-$(generate_password)}"
 IOT_TEST_BROKER_URL="${IOT_TEST_BROKER_URL:-mqtt://127.0.0.1:1883}"
 IOT_TEST_DATABASE_URL="${IOT_TEST_DATABASE_URL:-postgres://iot:dev-pg-pass@127.0.0.1:5432/iot?sslmode=disable}"
 IOT_TEST_S3_ENDPOINT="${IOT_TEST_S3_ENDPOINT:-http://127.0.0.1:9000}"
@@ -222,6 +259,7 @@ for name in \
     IOT_TEST_APP_A_PASSWORD \
     IOT_TEST_APP_B_PASSWORD \
     IOT_TEST_DEVICE_A_PASSWORD \
+    IOT_TEST_CAMERA_A_PASSWORD \
     IOT_TEST_S3_ENDPOINT \
     IOT_TEST_S3_BUCKET \
     AWS_ACCESS_KEY_ID \
@@ -245,6 +283,7 @@ chmod 600 "$TMP_ENV"
         IOT_TEST_APP_A_PASSWORD \
         IOT_TEST_APP_B_PASSWORD \
         IOT_TEST_DEVICE_A_PASSWORD \
+        IOT_TEST_CAMERA_A_PASSWORD \
         IOT_TEST_S3_ENDPOINT \
         IOT_TEST_S3_BUCKET \
         AWS_ACCESS_KEY_ID \
@@ -271,8 +310,14 @@ wait_for_broker
 provision_principal app A "$IOT_TEST_APP_A_PASSWORD"
 provision_principal app B "$IOT_TEST_APP_B_PASSWORD"
 provision_principal device A "$IOT_TEST_DEVICE_A_PASSWORD"
+provision_principal camera camera-A "$IOT_TEST_CAMERA_A_PASSWORD"
 
 wait_for_server
+ensure_iot_resource POST /v1/devices '{"device_id":"A"}'
+ensure_iot_resource POST /v1/apps '{"app_id":"A"}'
+ensure_iot_resource POST /v1/cameras '{"camera_id":"camera-A","device_id":"A","capabilities":{"capture_still":true,"content_types":["image/jpeg"],"max_width_px":1920,"max_height_px":1080},"profile":{"workspace_id":"bed-main","width_mm":500,"height_mm":300,"origin":"device_profile","axes":"device_profile","device_config_revision":"config-1"}}'
+ensure_iot_resource PUT /v1/grants/A/camera-A '{"app_to_device":true,"device_to_app":true}'
+wait_for_community
 
 echo
 echo "demo-up: ready"
@@ -285,4 +330,5 @@ fi
 echo "  HTTP/MCP: http://127.0.0.1:8080"
 echo "  Admin: http://127.0.0.1:8080/admin/ (dev-only)"
 echo "  User MCP: http://127.0.0.1:8081"
+echo "  Community MCP: http://127.0.0.1:8082"
 echo "  E2E: cd $SCRIPT_DIR/../../../iot-kit/sdk/cloud-sdk && go test -p 1 -count=1 -run '^TestMQTTEndToEndFrameRoundTrip$' ./relay"

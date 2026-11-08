@@ -89,7 +89,7 @@ func TestLoadConfigRejectsUnsafeMCPPath(t *testing.T) {
 }
 
 func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil)
 	cases := []struct {
 		name   string
 		method string
@@ -114,11 +114,30 @@ func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
 }
 
 func TestPublicHandlerHidesAdminOutsideDev(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.T) {
+	photoHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, photoHandler)
+
+	photoRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(photoRecorder, httptest.NewRequest(http.MethodPost, "/v1/cameras", nil))
+	if photoRecorder.Code != http.StatusTeapot {
+		t.Fatalf("photo status = %d, want 418", photoRecorder.Code)
+	}
+
+	deviceRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(deviceRecorder, httptest.NewRequest(http.MethodGet, "/v1/devices", nil))
+	if deviceRecorder.Code != http.StatusUnauthorized {
+		t.Fatalf("existing V1 status = %d, want 401", deviceRecorder.Code)
 	}
 }
 

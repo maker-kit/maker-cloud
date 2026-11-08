@@ -31,6 +31,9 @@ func main() {
 		log.Fatalf("community-service 启动失败（数据库连接）: %v", err)
 	}
 	defer pool.Close()
+	if err := pgrepo.Migrate(ctx, pool); err != nil {
+		log.Fatalf("community-service 启动失败（数据库迁移）: %v", err)
+	}
 
 	clk := work.SystemClock{}
 	// 验签公钥经环境变量注入；缺失/非法在此 fail fast。

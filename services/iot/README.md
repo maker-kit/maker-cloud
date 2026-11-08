@@ -8,6 +8,9 @@ IoT 云服务（原 `iot-kit/iot-cloud/iot-server`），独立 Go module：
   （`X-Iot-Owner-Id` opaque owner，不验签）。
 - `internal/admin/`：dev-only 本机管理应用。Web 与 `/admin/mcp` 共用应用服务，
   所有写入固定 `demo-owner`；账号目录只经 `services/user` 的 MCP client 读取。
+- `internal/photo/`：maker-cloud 的 camera-main owner 绑定、独立 camera principal 元数据、
+  capability/profile 和照片 ready 元数据。它以透明 decorator 校验 `device.camera.*` Frame 中
+  自报 ID 与云绑定一致，不修改 cloud-sdk 的 Frame/relay。
 - 部署：`../../deploy`（容器名、端口、凭据变量名与迁移前一致）。
 
 ## 本机管理入口
@@ -21,6 +24,21 @@ IoT 云服务（原 `iot-kit/iot-cloud/iot-server`），独立 Go module：
 
 `IOT_MCP_PATH` 不得占用 `/admin` 路径空间。部署必须在宿主层只映射 loopback；
 容器内监听 `:8080` 只是为了接受 Docker 转发，不代表允许公网暴露。
+
+## Camera 与照片接口
+
+所有接口沿用 `X-Iot-Owner-Id`，且 camera 使用独立 `device:<camera_id>` MQTT principal：
+
+- `POST /v1/cameras`：绑定 camera 与主设备，并登记 capabilities/profile；两者必须属于同一 owner。
+- `GET /v1/cameras/{camera_id}`：读取绑定与无秘密的 provisioning 元数据。
+- `GET /v1/devices/{device_id}/cameras`：列出主设备的 camera。
+- `POST /v1/photos/complete`：真实对象已经 PUT 后登记 ready；写库前检查 owner、camera-main 绑定、
+  S3 `Stat`、size/MIME、像素能力和标定/profile 一致性。
+- `GET /v1/photos/{capture_id}`：按 owner 读取稳定照片元数据。
+
+图像字节继续只走 `POST /v1/files/uploads` 返回的短 PUT；`image_id` 等于 opaque `object_key`。
+显示或恢复时把它作为 `object_key` 传给 `POST /v1/files/downloads` 续签短 GET。数据库、Frame 和
+工程都不保存预签名 URL；broker 密码也不进入这些 API。
 
 ## cloud-sdk 依赖
 

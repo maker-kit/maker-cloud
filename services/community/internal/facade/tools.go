@@ -13,16 +13,20 @@ import (
 // ——— tool 入/出结构体 ———
 
 type artifactRefIO struct {
-	URL      string `json:"url"`
-	Kind     string `json:"kind"`
-	MimeType string `json:"mime_type,omitempty"`
+	URL           string `json:"url"`
+	Kind          string `json:"kind"`
+	MimeType      string `json:"mime_type,omitempty"`
+	SHA256        string `json:"sha256,omitempty"`
+	SizeBytes     *int64 `json:"size_bytes,omitempty"`
+	FormatVersion *int   `json:"format_version,omitempty"`
 }
 
 type publishIn struct {
-	Token       string          `json:"token" jsonschema:"操作者 JWT"`
-	Title       string          `json:"title" jsonschema:"作品标题"`
-	Description string          `json:"description,omitempty" jsonschema:"作品描述"`
-	Artifacts   []artifactRefIO `json:"artifacts" jsonschema:"产物引用，至少一条"`
+	Token           string          `json:"token" jsonschema:"操作者 JWT"`
+	ClientPublishID *string         `json:"client_publish_id,omitempty" jsonschema:"新版 Studio 发布幂等 UUID；旧调用可省略"`
+	Title           string          `json:"title" jsonschema:"作品标题"`
+	Description     string          `json:"description,omitempty" jsonschema:"作品描述"`
+	Artifacts       []artifactRefIO `json:"artifacts" jsonschema:"产物引用，至少一条"`
 }
 type publishOut struct {
 	WorkID string `json:"work_id"`
@@ -34,10 +38,11 @@ type listIn struct {
 	Offset          int     `json:"offset" jsonschema:"偏移"`
 }
 type workSummaryIO struct {
-	WorkID          string    `json:"work_id"`
-	Title           string    `json:"title"`
-	PublisherUserID string    `json:"publisher_user_id"`
-	CreatedAt       time.Time `json:"created_at"`
+	WorkID          string         `json:"work_id"`
+	Title           string         `json:"title"`
+	Thumbnail       *artifactRefIO `json:"thumbnail,omitempty"`
+	PublisherUserID string         `json:"publisher_user_id"`
+	CreatedAt       time.Time      `json:"created_at"`
 }
 type listOut struct {
 	Items []workSummaryIO `json:"items"`
@@ -67,9 +72,10 @@ type deleteOut struct {
 
 func (s *MCPServer) handlePublish(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, publishOut, error) {
 	res, err := s.core.Publish(ctx, in.Token, work.PublishInput{
-		Title:       in.Title,
-		Description: in.Description,
-		Artifacts:   toArtifactRefs(in.Artifacts),
+		ClientPublishID: in.ClientPublishID,
+		Title:           in.Title,
+		Description:     in.Description,
+		Artifacts:       toArtifactRefs(in.Artifacts),
 	})
 	if err != nil {
 		return errResult(err), publishOut{}, nil
@@ -91,6 +97,7 @@ func (s *MCPServer) handleList(ctx context.Context, _ *mcp.CallToolRequest, in l
 		items = append(items, workSummaryIO{
 			WorkID:          it.WorkID,
 			Title:           it.Title,
+			Thumbnail:       fromArtifactRef(it.Thumbnail),
 			PublisherUserID: it.PublisherUserID,
 			CreatedAt:       it.CreatedAt,
 		})
@@ -123,7 +130,10 @@ func (s *MCPServer) handleDelete(ctx context.Context, _ *mcp.CallToolRequest, in
 func toArtifactRefs(in []artifactRefIO) []work.ArtifactRef {
 	out := make([]work.ArtifactRef, 0, len(in))
 	for _, a := range in {
-		out = append(out, work.ArtifactRef{URL: a.URL, Kind: a.Kind, MimeType: a.MimeType})
+		out = append(out, work.ArtifactRef{
+			URL: a.URL, Kind: a.Kind, MimeType: a.MimeType, SHA256: a.SHA256,
+			SizeBytes: a.SizeBytes, FormatVersion: a.FormatVersion,
+		})
 	}
 	return out
 }
@@ -131,9 +141,20 @@ func toArtifactRefs(in []artifactRefIO) []work.ArtifactRef {
 func fromArtifactRefs(in []work.ArtifactRef) []artifactRefIO {
 	out := make([]artifactRefIO, 0, len(in))
 	for _, a := range in {
-		out = append(out, artifactRefIO{URL: a.URL, Kind: a.Kind, MimeType: a.MimeType})
+		out = append(out, artifactRefIO{
+			URL: a.URL, Kind: a.Kind, MimeType: a.MimeType, SHA256: a.SHA256,
+			SizeBytes: a.SizeBytes, FormatVersion: a.FormatVersion,
+		})
 	}
 	return out
+}
+
+func fromArtifactRef(in *work.ArtifactRef) *artifactRefIO {
+	if in == nil {
+		return nil
+	}
+	out := fromArtifactRefs([]work.ArtifactRef{*in})
+	return &out[0]
 }
 
 // errResult 把核错误译为 MCP isError 结果，保留对外文案、不外泄内部细节。
@@ -142,6 +163,8 @@ func errResult(err error) *mcp.CallToolResult {
 	switch {
 	case errors.Is(err, work.ErrInvalidToken),
 		errors.Is(err, work.ErrFieldMissing),
+		errors.Is(err, work.ErrInvalidStudioPublish),
+		errors.Is(err, work.ErrPublishConflict),
 		errors.Is(err, work.ErrForbidden),
 		errors.Is(err, work.ErrWorkNotFound),
 		errors.Is(err, work.ErrInvalidPagination):

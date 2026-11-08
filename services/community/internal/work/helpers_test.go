@@ -35,6 +35,23 @@ func (m *memRepo) Create(_ context.Context, w work.WorkRecord) error {
 	return nil
 }
 
+func (m *memRepo) CreateIdempotent(_ context.Context, w work.WorkRecord) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.works {
+		if existing.PublisherUserID != w.PublisherUserID || existing.ClientPublishID == nil ||
+			w.ClientPublishID == nil || *existing.ClientPublishID != *w.ClientPublishID {
+			continue
+		}
+		if existing.RequestHash == nil || w.RequestHash == nil || *existing.RequestHash != *w.RequestHash {
+			return "", work.ErrPublishConflict
+		}
+		return existing.WorkID, nil
+	}
+	m.works[w.WorkID] = w
+	return w.WorkID, nil
+}
+
 func (m *memRepo) List(_ context.Context, q work.ListQuery) ([]work.WorkSummary, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -63,8 +80,17 @@ func (m *memRepo) List(_ context.Context, q work.ListQuery) ([]work.WorkSummary,
 	}
 	var items []work.WorkSummary
 	for _, w := range all[start:end] {
+		var thumbnail *work.ArtifactRef
+		for _, artifact := range w.Artifacts {
+			if artifact.Kind == "thumbnail" {
+				copy := artifact
+				thumbnail = &copy
+				break
+			}
+		}
 		items = append(items, work.WorkSummary{
-			WorkID: w.WorkID, Title: w.Title, PublisherUserID: w.PublisherUserID, CreatedAt: w.CreatedAt,
+			WorkID: w.WorkID, Title: w.Title, Thumbnail: thumbnail,
+			PublisherUserID: w.PublisherUserID, CreatedAt: w.CreatedAt,
 		})
 	}
 	return items, nil
@@ -135,9 +161,9 @@ func (g *seqIDGen) NewID() string {
 // ——— 测试签名器：持测试私钥签 JWT，核持对应公钥验签 ———
 
 type testSigner struct {
-	priv       ed25519.PrivateKey
-	timeFunc   func() time.Time
-	pubPEM     string
+	priv     ed25519.PrivateKey
+	timeFunc func() time.Time
+	pubPEM   string
 }
 
 // newTestSigner 生成一把 Ed25519 密钥对，返回签名器 + 核用的 EdDSAVerifier。

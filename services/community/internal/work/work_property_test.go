@@ -30,14 +30,33 @@ func setup(t *rapid.T) kit {
 }
 
 func userID() *rapid.Generator[string] { return rapid.StringMatching(`u-[a-z0-9]{1,12}`) }
+
 // title 生成非空白标题（至少一个可见字符）——与核「TrimSpace 非空」语义一致。
-func title() *rapid.Generator[string]  { return rapid.StringMatching(`[a-zA-Z0-9]{1,30}`) }
+func title() *rapid.Generator[string] { return rapid.StringMatching(`[a-zA-Z0-9]{1,30}`) }
 
 func oneArtifact(t *rapid.T) []work.ArtifactRef {
 	return []work.ArtifactRef{{
 		URL:  rapid.StringMatching(`https://[a-z]{3,10}\.example/[a-z0-9]{1,8}`).Draw(t, "url"),
 		Kind: rapid.SampledFrom([]string{"project", "thumbnail"}).Draw(t, "kind"),
 	}}
+}
+
+func studioArtifacts() []work.ArtifactRef {
+	projectSize, thumbnailSize, formatVersion := int64(1024), int64(256), 3
+	return []work.ArtifactRef{
+		{
+			URL:  "cavo-object:owners/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/11111111111111111111111111111111",
+			Kind: "project", MimeType: "application/zip",
+			SHA256:    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			SizeBytes: &projectSize, FormatVersion: &formatVersion,
+		},
+		{
+			URL:  "cavo-object:owners/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/22222222222222222222222222222222",
+			Kind: "thumbnail", MimeType: "image/png",
+			SHA256:    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+			SizeBytes: &thumbnailSize,
+		},
+	}
 }
 
 // Feature: mvp-gallery, Property 2: 验签取值正确
@@ -331,4 +350,93 @@ func TestProperty13_DeleteNotFound(t *testing.T) {
 			t.Fatalf("应返回 ErrWorkNotFound，得 %v", err)
 		}
 	})
+}
+
+func TestStudioPublishIdempotencyAndConflict(t *testing.T) {
+	k := setupRapidKit(t)
+	token := k.signer.signFor("u-studio")
+	clientID := "8461f170-4e41-4b4a-9ab7-48d3833c5447"
+	in := work.PublishInput{
+		ClientPublishID: &clientID,
+		Title:           " Studio work ",
+		Description:     "snapshot",
+		Artifacts:       studioArtifacts(),
+	}
+
+	first, err := k.core.Publish(context.Background(), token, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Artifacts[0], in.Artifacts[1] = in.Artifacts[1], in.Artifacts[0]
+	second, err := k.core.Publish(context.Background(), token, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.WorkID != second.WorkID || k.repo.count() != 1 {
+		t.Fatalf("idempotent replay = (%q, %q, count=%d)", first.WorkID, second.WorkID, k.repo.count())
+	}
+
+	in.Title = "different"
+	if _, err := k.core.Publish(context.Background(), token, in); !errors.Is(err, work.ErrPublishConflict) {
+		t.Fatalf("different payload error = %v, want conflict", err)
+	}
+}
+
+func TestStudioPublishStrictValidationDoesNotAffectLegacy(t *testing.T) {
+	k := setupRapidKit(t)
+	token := k.signer.signFor("u-compat")
+	legacy := work.PublishInput{
+		Title:     "legacy",
+		Artifacts: []work.ArtifactRef{{URL: "https://legacy.example/project.cavo", Kind: "project"}},
+	}
+	first, err := k.core.Publish(context.Background(), token, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := k.core.Publish(context.Background(), token, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.WorkID == second.WorkID || k.repo.count() != 2 {
+		t.Fatalf("legacy calls must create distinct works: %+v %+v", first, second)
+	}
+
+	clientID := "e1af31fa-8375-4d94-bd3e-5535c9fd4500"
+	legacy.ClientPublishID = &clientID
+	if _, err := k.core.Publish(context.Background(), token, legacy); !errors.Is(err, work.ErrInvalidStudioPublish) {
+		t.Fatalf("strict Studio error = %v", err)
+	}
+}
+
+func TestListProjectsThumbnail(t *testing.T) {
+	k := setupRapidKit(t)
+	token := k.signer.signFor("u-list")
+	clientID := "90662e3f-95b1-44d6-8374-b417e845766c"
+	_, err := k.core.Publish(context.Background(), token, work.PublishInput{
+		ClientPublishID: &clientID, Title: "with thumbnail", Artifacts: studioArtifacts(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := k.core.List(context.Background(), work.ListQuery{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Items) != 1 || listed.Items[0].Thumbnail == nil || listed.Items[0].Thumbnail.Kind != "thumbnail" {
+		t.Fatalf("thumbnail projection = %+v", listed.Items)
+	}
+}
+
+func setupRapidKit(t *testing.T) kit {
+	t.Helper()
+	repo := newMemRepo()
+	clk := newFakeClock()
+	signer, verifier, err := newTestSigner(clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kit{
+		core: work.NewWorkCore(repo, verifier, clk, &seqIDGen{}),
+		repo: repo, clk: clk, signer: signer,
+	}
 }

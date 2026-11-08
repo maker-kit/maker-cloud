@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,16 +30,56 @@ func (r *PgWorkRepository) Create(ctx context.Context, w work.WorkRecord) error 
 		return err
 	}
 	const q = `
-		INSERT INTO works (work_id, publisher_user_id, title, description, artifacts, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err = r.pool.Exec(ctx, q, w.WorkID, w.PublisherUserID, w.Title, w.Description, artifacts, w.CreatedAt)
+		INSERT INTO works (
+			work_id, publisher_user_id, title, description, artifacts,
+			client_publish_id, request_hash, created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+	_, err = r.pool.Exec(ctx, q, w.WorkID, w.PublisherUserID, w.Title, w.Description, artifacts,
+		w.ClientPublishID, w.RequestHash, w.CreatedAt)
 	return err
+}
+
+func (r *PgWorkRepository) CreateIdempotent(ctx context.Context, w work.WorkRecord) (string, error) {
+	artifacts, err := json.Marshal(w.Artifacts)
+	if err != nil {
+		return "", err
+	}
+	const insert = `
+		INSERT INTO works (
+			work_id, publisher_user_id, title, description, artifacts,
+			client_publish_id, request_hash, created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (publisher_user_id, client_publish_id)
+			WHERE client_publish_id IS NOT NULL
+		DO NOTHING`
+	tag, err := r.pool.Exec(ctx, insert, w.WorkID, w.PublisherUserID, w.Title, w.Description, artifacts,
+		w.ClientPublishID, w.RequestHash, w.CreatedAt)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 1 {
+		return w.WorkID, nil
+	}
+	const existing = `
+		SELECT work_id, request_hash
+		FROM works
+		WHERE publisher_user_id = $1 AND client_publish_id = $2`
+	var workID, requestHash string
+	if err := r.pool.QueryRow(ctx, existing, w.PublisherUserID, w.ClientPublishID).Scan(&workID, &requestHash); err != nil {
+		return "", fmt.Errorf("find idempotent publish: %w", err)
+	}
+	if w.RequestHash == nil || requestHash != *w.RequestHash {
+		return "", work.ErrPublishConflict
+	}
+	return workID, nil
 }
 
 func (r *PgWorkRepository) List(ctx context.Context, q work.ListQuery) ([]work.WorkSummary, error) {
 	// 按发布者过滤（可选）+ 按发布时间降序稳定排序 + limit/offset 分页。
 	const sql = `
-		SELECT work_id, title, publisher_user_id, created_at
+		SELECT work_id, title, publisher_user_id, artifacts, created_at
 		FROM works
 		WHERE ($1::text IS NULL OR publisher_user_id = $1)
 		ORDER BY created_at DESC, work_id DESC
@@ -52,12 +93,28 @@ func (r *PgWorkRepository) List(ctx context.Context, q work.ListQuery) ([]work.W
 	var items []work.WorkSummary
 	for rows.Next() {
 		var s work.WorkSummary
-		if err := rows.Scan(&s.WorkID, &s.Title, &s.PublisherUserID, &s.CreatedAt); err != nil {
+		var artifacts []byte
+		if err := rows.Scan(&s.WorkID, &s.Title, &s.PublisherUserID, &artifacts, &s.CreatedAt); err != nil {
 			return nil, err
 		}
+		var refs []work.ArtifactRef
+		if err := json.Unmarshal(artifacts, &refs); err != nil {
+			return nil, err
+		}
+		s.Thumbnail = thumbnail(refs)
 		items = append(items, s)
 	}
 	return items, rows.Err()
+}
+
+func thumbnail(artifacts []work.ArtifactRef) *work.ArtifactRef {
+	for _, artifact := range artifacts {
+		if artifact.Kind == "thumbnail" {
+			copy := artifact
+			return &copy
+		}
+	}
+	return nil
 }
 
 func (r *PgWorkRepository) FindByID(ctx context.Context, workID string) (work.WorkRecord, error) {

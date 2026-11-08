@@ -37,6 +37,7 @@ import (
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin/userclient"
 	iotauth "github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/auth"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/photo"
 )
 
 func main() {
@@ -79,11 +80,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	photoRepo, err := photo.OpenPostgres(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer photoRepo.Close()
+	photoService := photo.NewService(photoRepo, cloud, objects)
+	boundCloud := photo.NewBindingAwareCloud(cloud, photoService)
 
 	// —— 订阅云居中通配 topic：回调把实际 topic + 原始字节交给 Cloud_Core ——
 	// 来源身份只由实际命中的已认证 topic 推导，不信任 Frame 自报（spec-04 需求 5.4）。
 	ingress := func(topic string, payload []byte) {
-		if err := cloud.HandleMQTTIngress(context.Background(), topic, payload); err != nil {
+		if err := boundCloud.HandleMQTTIngress(context.Background(), topic, payload); err != nil {
 			// 只记非 payload 的拒绝类别与 topic 元数据（spec-04 需求 6.6）。
 			log.Printf("iot-server: relay denied topic=%s code=%s", topic, core.CodeOf(err))
 		}
@@ -97,11 +105,12 @@ func run() error {
 
 	// —— HTTP 管理面与 MCP 门面复用同一 owner 接缝；/healthz 仅报告进程存活 ——
 	auth := iotauth.NewOwnerAuthenticator()
+	photoHTTP := photo.NewHTTPHandler(photoService, auth)
 	var users admin.UserDirectory
 	if cfg.AdminUserMCPURL != "" {
 		users = userclient.NewMCPDirectory(cfg.AdminUserMCPURL)
 	}
-	mux := newPublicHandler(cloud, auth, cfg.MCPPath, cfg.AdminEnabled, users)
+	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, photoHTTP)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -221,7 +230,7 @@ func (c config) channelConfig() channel.MQTTConfig {
 	}
 }
 
-func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory) http.Handler {
+func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, photos http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	if enableAdmin {
 		adminService := admin.NewService(service, users)
@@ -229,6 +238,13 @@ func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mc
 		mux.Handle("/admin/mcp", admin.NewMCPHandler(adminService))
 		mux.Handle("/admin", adminHTTP)
 		mux.Handle("/admin/", adminHTTP)
+	}
+	if photos != nil {
+		mux.Handle("POST /v1/cameras", photos)
+		mux.Handle("GET /v1/cameras/{camera_id}", photos)
+		mux.Handle("GET /v1/devices/{device_id}/cameras", photos)
+		mux.Handle("POST /v1/photos/complete", photos)
+		mux.Handle("GET /v1/photos/{capture_id}", photos)
 	}
 	mux.Handle("/", httpfacade.New(service, auth))
 	mux.Handle(mcpPath, mcpfacade.New(service, auth))

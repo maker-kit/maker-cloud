@@ -2,7 +2,14 @@ package work
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"regexp"
+	"sort"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Work 是核对外（对门面）暴露的唯一接口。门面只认这一个接口。
@@ -36,9 +43,21 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		return PublishResult{}, ErrInvalidToken
 	}
 
-	// 必填字段：title 非空白、artifacts 非空。校验在持久化之前。
+	// 旧调用只维持原有最小校验；严格 Studio 契约由 client_publish_id 显式选择。
 	if strings.TrimSpace(in.Title) == "" || len(in.Artifacts) == 0 {
 		return PublishResult{}, ErrFieldMissing
+	}
+
+	var requestHash *string
+	if in.ClientPublishID != nil {
+		clientID := strings.TrimSpace(*in.ClientPublishID)
+		if _, err := uuid.Parse(clientID); err != nil || !validStudioArtifacts(in.Artifacts) {
+			return PublishResult{}, ErrInvalidStudioPublish
+		}
+		in.ClientPublishID = &clientID
+		in.Title = strings.TrimSpace(in.Title)
+		hash := normalizedRequestHash(in)
+		requestHash = &hash
 	}
 
 	rec := WorkRecord{
@@ -47,12 +66,66 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		Description:     in.Description,
 		Artifacts:       in.Artifacts,
 		PublisherUserID: claims.UserID, // 发布者取自 JWT，写定不可变
+		ClientPublishID: in.ClientPublishID,
+		RequestHash:     requestHash,
 		CreatedAt:       c.clk.Now(),
+	}
+	if rec.ClientPublishID != nil {
+		workID, err := c.repo.CreateIdempotent(ctx, rec)
+		if err != nil {
+			return PublishResult{}, err
+		}
+		return PublishResult{WorkID: workID}, nil
 	}
 	if err := c.repo.Create(ctx, rec); err != nil {
 		return PublishResult{}, err
 	}
 	return PublishResult{WorkID: rec.WorkID}, nil
+}
+
+var (
+	studioObjectRef = regexp.MustCompile(`^cavo-object:owners/[0-9a-f]{64}/[0-9a-f]{32}$`)
+	studioDigest    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+func validStudioArtifacts(artifacts []ArtifactRef) bool {
+	if len(artifacts) != 2 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, artifact := range artifacts {
+		if seen[artifact.Kind] || !studioObjectRef.MatchString(artifact.URL) ||
+			!studioDigest.MatchString(artifact.SHA256) || artifact.SizeBytes == nil || *artifact.SizeBytes <= 0 {
+			return false
+		}
+		seen[artifact.Kind] = true
+		switch artifact.Kind {
+		case "project":
+			if artifact.MimeType != "application/zip" || artifact.FormatVersion == nil || *artifact.FormatVersion <= 0 {
+				return false
+			}
+		case "thumbnail":
+			if artifact.MimeType != "image/png" || artifact.FormatVersion != nil {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return seen["project"] && seen["thumbnail"]
+}
+
+func normalizedRequestHash(in PublishInput) string {
+	artifacts := append([]ArtifactRef(nil), in.Artifacts...)
+	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Kind < artifacts[j].Kind })
+	payload := struct {
+		Title       string        `json:"title"`
+		Description string        `json:"description"`
+		Artifacts   []ArtifactRef `json:"artifacts"`
+	}{Title: in.Title, Description: in.Description, Artifacts: artifacts}
+	raw, _ := json.Marshal(payload)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // List 检索：校验分页合法 → 查库。不需身份。

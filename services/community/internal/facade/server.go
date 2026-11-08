@@ -46,8 +46,15 @@ func (s *MCPServer) Serve(ctx context.Context, cfg TransportConfig) error {
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return srv
 	}, nil)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
+	})
+	mux.Handle("/", handler)
 
-	httpSrv := &http.Server{Addr: cfg.Addr, Handler: handler}
+	httpSrv := &http.Server{Addr: cfg.Addr, Handler: mux}
 	go func() {
 		<-ctx.Done()
 		_ = httpSrv.Close()

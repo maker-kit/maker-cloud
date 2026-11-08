@@ -1,4 +1,4 @@
-# iot 联调环境
+# maker-cloud 联调环境
 
 > 本目录自 `iot-kit/iot-cloud/deploy` 迁入；下列命令均在 `maker-cloud/deploy/` 下执行，
 > cloud-sdk 位于 `iot-kit/sdk/cloud-sdk`（相对本目录 `../../../iot-kit/sdk/cloud-sdk`）。
@@ -6,7 +6,8 @@
 本目录的脚本把一个可跑真实 MQTT/PG/S3 的 dev 环境拉起来，并生成
 `.demo-env`。业务默认端口仍只绑定 `127.0.0.1`。
 
-dev compose 同时启动独立的 user PostgreSQL 与 user MCP。公开用户列表默认在代码中关闭，
+dev compose 同时启动独立的 user PostgreSQL/user MCP 与 community PostgreSQL/community MCP。
+公开用户列表默认在代码中关闭，
 本 compose 通过 `USER_ADMIN_LIST_ENABLED=true` 显式开启，并仅把 `8081` 映射到宿主
 `127.0.0.1`；IoT 管理页同理由 `IOT_ADMIN_ENABLED=true` 显式开启。
 
@@ -38,12 +39,17 @@ open http://127.0.0.1:8080/admin/
 ./demo-down.sh
 ```
 
-`demo-up.sh` 可重复执行：固定的 `app:A`、`app:B`、`device:A` principal 会被
+`demo-up.sh` 可重复执行：固定的 `app:A`、`app:B`、`device:A`、`device:camera-A` principal 会被
 幂等更新，已有 volume 不清空。`.demo-env` 权限为 `600` 且已被 gitignore。
 首次启动会创建独立 `maker_user` 数据卷并执行现有
 `services/user/migrations/0001_accounts.sql`；已有数据卷不会被清空。user 的 dev 签名
 私钥优先取调用方 `USER_SIGNING_PRIVATE_KEY`，否则由 `demo-up.sh` 只在当前进程内临时生成，
 经环境传给 Compose，不写文件、不写 `.demo-env`、不打印。
+脚本只在内存中由同一私钥导出 Ed25519 公钥并注入 community；community 不接触 user 私钥。
+首次启动另建 `community-pg-data`，已有卷由 community-service 启动时执行 additive/idempotent 迁移。
+
+脚本还会在 `demo-owner` 下幂等准备 main device `A`、camera `camera-A`、App `A` 和双向 grant。
+camera 是独立 MQTT principal，但与主设备同 owner；不会建立 `demo-owner` 与真实 JWT user 的正式映射。
 
 管理页的数据语义：
 
@@ -51,12 +57,13 @@ open http://127.0.0.1:8080/admin/
   `user_id/name/display_name`；服务不可达显示“用户服务未连接”，连接成功但无记录才显示空。
 - 设备、App 与授权来自 IoT `core.Service`，归属字段是 opaque IoT owner。
 - `demo-owner` 是 dev-only 可信 owner，不代表任何账号用户；本轮不建立登录或身份映射。
+- community 发布者仍来自真实 user JWT `sub`；共享 `demo-owner` 只表示一期资产空间。
 - 页面可绑定新设备、创建/替换双向授权、撤销授权；不提供跨 owner 改归属、删账号或重置。
 
-若不使用 compose，两个进程的最小本机配置如下（私钥与数据库凭据用调用方环境提供）：
+若不使用 compose，三个服务的最小本机配置如下（密钥与数据库凭据用调用方环境提供）：
 
 ```sh
-(cd services/user && \
+(cd ../services/user && \
   USER_ENV=dev \
   USER_LISTEN_ADDR=127.0.0.1:8081 \
   USER_DATABASE_URL='postgres://...' \
@@ -64,8 +71,14 @@ open http://127.0.0.1:8080/admin/
   USER_ADMIN_LIST_ENABLED=true \
   go run ./cmd/user-service)
 
+(cd ../services/community && \
+  COMMUNITY_LISTEN_ADDR=127.0.0.1:8082 \
+  COMMUNITY_DATABASE_URL='postgres://...' \
+  COMMUNITY_VERIFICATION_PUBLIC_KEY="$COMMUNITY_VERIFICATION_PUBLIC_KEY" \
+  go run ./cmd/community-service)
+
 # 仅在停掉旧 iot-server 后做单实例替换；不得与共享 broker 上的旧 relay 并行运行。
-(cd services/iot && \
+(cd ../services/iot && \
   IOT_ENV=dev \
   IOT_HTTP_ADDR=127.0.0.1:8080 \
   IOT_ADMIN_ENABLED=true \
@@ -109,12 +122,13 @@ Mac 防火墙若弹出网络访问提示，只放行 Docker 的局域网入站�
 
 ## 凭据边界
 
-- `app:A`、`app:B`、`device:A` 密码首次运行时随机生成；环境变量优先于
+- `app:A`、`app:B`、`device:A`、`device:camera-A` 密码首次运行时随机生成；环境变量优先于
   `.demo-env`，`.demo-env` 优先于新随机值。
 - cloud principal 密码读取 `secrets/broker_password.txt`；文件缺失时创建
   dev 占位密码。秘密不进入仓库。
 - user Ed25519 私钥只经 `USER_SIGNING_PRIVATE_KEY` 环境注入；`demo-up.sh` 的缺省 dev key
   只存在于当前进程与 Compose 子进程，不落盘。
+- community 只接收由该私钥即时导出的 Ed25519 公钥；MCP 只映射 `127.0.0.1:8082`。
 - dynsec admin 只存在于 Mosquitto 容器环境，不进入 cloud 业务核。
 - HTTP/MCP 仍只监听 `127.0.0.1:8080`，LAN 覆盖不会改变这一点。
 - user MCP 只映射 `127.0.0.1:8081`；管理页 URL 为 `http://127.0.0.1:8080/admin/`。
