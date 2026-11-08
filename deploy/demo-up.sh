@@ -315,7 +315,7 @@ provision_principal camera camera-A "$IOT_TEST_CAMERA_A_PASSWORD"
 wait_for_server
 ensure_iot_resource POST /v1/devices '{"device_id":"A"}'
 ensure_iot_resource POST /v1/apps '{"app_id":"A"}'
-ensure_iot_resource POST /v1/cameras '{"camera_id":"camera-A","device_id":"A","capabilities":{"capture_still":true,"content_types":["image/jpeg"],"max_width_px":1920,"max_height_px":1080},"profile":{"workspace_id":"bed-main","width_mm":500,"height_mm":300,"origin":"device_profile","axes":"device_profile","device_config_revision":"config-1"}}'
+ensure_iot_resource POST /v1/cameras '{"camera_id":"camera-A","device_id":"A","capabilities":{"capture_still":true,"content_types":["image/jpeg"],"max_width_px":1920,"max_height_px":1080},"profile":{"workspace_id":"bed-main","width_mm":500,"height_mm":300,"origin":"device_profile","axes":"device_profile","device_config_revision":"sim-config-v1"}}'
 ensure_iot_resource PUT /v1/grants/A/camera-A '{"app_to_device":true,"device_to_app":true}'
 wait_for_community
 
