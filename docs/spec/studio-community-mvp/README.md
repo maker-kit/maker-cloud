@@ -13,13 +13,15 @@
 1. 浏览卡片显示标题、作者、缩略图和真实加载状态。
 2. 详情明确作品来源、发布时间和可打开的工程产物。
 3. “打开到工程”先下载、校验、原子落盘，再替换当前工作区；任一步失败都不改变当前工程。
-4. “发布”取一个一致的本地工程快照，生成 `.cavo` v2 与缩略图，上传成功后才登记 Work。
+4. “发布”取一个一致的本地工程快照，按 maker-sdk 当前共享工程契约生成带 manifest 版本的归档与缩略图，
+   上传成功后才登记 Work。
 5. 发布成功只表示社区作品已登记，不表示已下载到设备、已生成 CAM 或已完成加工。
 
 本期不做点赞、收藏、评论、关注、排行榜、推荐、全文搜索、审核举报、二创关系、账号平台扩展，
 也不做设备绑定。`/admin/` 固定 `demo-owner` 的设备/App/grant 管理页属于 IoT 运维边界，
 不是社区入口。二期 3D 内雕、桌子装配以及 Flutter Android/iOS 应用交付不在本规格内；
-本规格只保持 `.cavo` 与 maker-sdk 接缝可被后续客户端复用。本期不投入 ESP32。
+本规格只保持云端与 maker-desktop application services、maker-sdk 本地工程能力的接缝可被后续客户端复用。
+本期不投入 ESP32。
 
 ## 2. 已有事实与缺口
 
@@ -28,7 +30,7 @@
 | 账号 | `services/user` 已实现注册、登录、资料与 Ed25519 JWT；`account.login` 返回 `user_id` 和 1 小时 JWT | 直接复用真实登录，JWT 只进入宿主会话与受保护 MCP 调用 |
 | 社区元数据 | `services/community` 已实现 `work.publish/list/get/delete`、JWT 本地验签与 PostgreSQL 核 | 保留四个 tool 与分层；只增 Studio 必需的产物校验、缩略图摘要和发布幂等 |
 | community 部署 | 当前 demo Compose 没有 community 数据库或 community-service | 实现阶段补一个独立 community_db 与 service；不并入 user/iot 数据库 |
-| 对象存储 | IoT cloud 已实现 owner 作用域内的 `presign_upload` / `presign_download`；二进制直传 S3 兼容存储 | maker-sdk 复用这两个能力，community 只存稳定引用，不存二进制或预签名 URL |
+| 对象存储 | IoT cloud 已实现 owner 作用域内的 `presign_upload` / `presign_download`；二进制直传 S3 兼容存储 | maker-desktop 的 Asset application service 复用这两个能力，community 只存稳定引用，不存二进制或预签名 URL |
 | 设备底板照片 | 现有预签名能力已接受合法图片 MIME，但 `file_objects` 只有 owner/object_key/content_type/created_at，尚无设备、拍摄时间或标定关联 | 图片字节继续走同一 S3 兼容存储；设备照片元信息由 IoT 领域补最小关联，不并入 Work |
 | 身份接缝 | community 认 user JWT 的 `sub`；IoT 仍认 `X-Iot-Owner-Id` opaque owner | 本机演示可显式使用 `demo-owner`；它不等于登录 user_id，界面不得假装已完成身份映射 |
 | IoT 管理页 | `/admin/` 已可看 user 目录、设备、App、grant，但 `identity_linked=false` | 不从 Studio 社区调用；只作为演示环境准备工具 |
@@ -45,12 +47,13 @@
   `work.delete`。Studio 一期不把删除放进主流程。
 - 打开社区作品得到一份本地可编辑副本，不会回写原 Work；宿主来源元数据记录
   `origin_work_id` 仅用于显示来源与未来溯源，不擅自扩展 `.cavo` schema，也不赋予覆盖原作品的语义。
-- 工程二进制遵循 `maker-kit/core-contract` 的 `.cavo` `formatVersion=2`。community 不复制 schema，
-  maker-sdk 负责读写和验证；高于宿主支持版本时拒绝打开并保持当前工程不变。
+- 新版共享工程契约由 maker-sdk 持有和演进，工程 manifest 声明实际格式版本；community 不复制 schema，
+  只记录 manifest 声明的版本。现有 `maker-kit/core-contract` 的 `.cavo` v2 仅作为旧格式兼容参考，
+  不约束新版 Qt Studio 必须继续写 v2。maker-sdk 不支持的版本须拒绝打开并保持当前工程不变。
 
 ### 3.2 产物引用
 
-每个 Studio 新发布 Work 必须恰有一个 `project` 和一个 `thumbnail` 产物：
+新 Studio 客户端发布的 Work 必须恰有一个 `project` 和一个 `thumbnail` 产物：
 
 ```jsonc
 {
@@ -73,21 +76,30 @@
 }
 ```
 
-- `url` 是稳定的 Cavo 对象 URI，载荷是现有 object key；不得保存会过期的预签名 HTTP URL。
-- `sha256` 与 `size_bytes` 由 maker-sdk 对实际上传字节计算。打开工程必须在落盘前核对二者。
-- `format_version` 只对 `project` 必填，值与 `.cavo` manifest 一致；缩略图不得伪装工程版本。
+- `url` 是 maker-cloud 定义的稳定云对象引用，载荷是现有 object key；不得保存会过期的预签名
+  HTTP URL。`cavo-object:` 是云端引用语义，不是 maker-sdk 私有工程格式；maker-sdk 只接收解析后的
+  工程字节和摘要，不解析此 URI。
+- `sha256` 与 `size_bytes` 由 maker-sdk 对本地工程产物字节计算，并交给宿主 application service
+  上传和核对。
+- `format_version` 只对 `project` 必填，值与工程 manifest 一致；示例中的 `2` 表示旧 v2 兼容产物，
+  不是新版 Qt 的固定写出版本。缩略图不得伪装工程版本。
 - community 仍只持久化 JSONB 引用，不代理二进制。现有 `ArtifactRef` 可增字段而无需拆新领域表。
-- 旧 Work 缺缩略图或新元数据时仍可显示详情，但卡片用明确占位，不能伪造预览；缺合法
-  `project` 时“打开”禁用并说明原因。
+- 新 Studio 发布路径校验稳定引用、两类产物及上述元信息。旧发布者仍可按现有 URL/Kind/MimeType
+  形状发布和读取，不因缺少新字段而失败；旧 Work 缺缩略图或新元数据时仍显示详情，卡片使用明确占位。
+- 旧 `http(s)` artifact 保留展示兼容，但 application service 不默认下载任意第三方 project URL；
+  只有批准的 maker-cloud 对象引用可自动打开。旧外部引用需明确来源提示与用户确认或部署白名单。
 
 ### 3.3 发布幂等
 
-`work.publish` 增加必填 `client_publish_id`（宿主生成 UUID）。community 在
+`work.publish` 增加可选 `client_publish_id`（宿主生成 UUID）。旧调用不传时保持现有语义：每次成功
+调用创建一个新 Work，不承诺请求级幂等；新 Studio 客户端必须传入，community 在非空值的
 `(publisher_user_id, client_publish_id)` 上保证唯一：
 
 - 相同发布者、相同 `client_publish_id`、相同规范化请求重放，返回原 `work_id`。
 - 同一 key 对应不同标题或产物引用时返回冲突，不覆盖旧 Work。
 - 本地工程有新修改时必须生成新的 `client_publish_id`；它不是工程版本号，也不跨发布复用。
+- 产物的严格 project/thumbnail/摘要校验只应用于带 `client_publish_id` 的新 Studio 发布路径；
+  不传该字段的旧调用继续沿用标题非空、artifacts 非空的既有校验。
 
 这使“服务已处理但响应丢失”可以安全重试。对象已上传但 Work 尚未登记时，宿主保存本地发布尝试，
 可继续用同一稳定引用重试；当前对象存储没有删除接口，失败上传可能成为孤儿对象，UI 必须报失败，
@@ -111,9 +123,10 @@
 
 ## 4. Qt 宿主最小门面
 
-QML 只绑定状态和发起意图。MCP、HTTP、JWT、预签名 URL、文件系统原子操作都收敛在宿主的
-maker-sdk adapter 内；本规格不规定其具体 C++/Rust 网络库，也不引入 Qt WebEngine。
-点击操作与 AI chat 使用同一组 CommunityPort 能力、同一工程状态和同一错误语义，不另开 AI 专用后端。
+QML 只绑定状态和发起意图。AccountSession、CommunityPort、AssetPort 以及 MCP/HTTP/JWT/预签名
+URL 编排属于 maker-desktop 宿主的 application services，不进入 maker-sdk 的 CAD/CAM 领域库。
+本规格不规定其具体 C++/Rust 网络库，也不引入 Qt WebEngine。点击操作与 AI chat 使用同一组宿主
+application services、同一工程状态和同一错误语义，不另开 AI 专用后端。
 
 ```text
 AccountSession.login(name, password) -> Session{user_id, expires_at}
@@ -126,6 +139,10 @@ CommunityPort.get(work_id) -> WorkDetail
 CommunityPort.open(work_id, target_directory) -> OpenedProject
 CommunityPort.publish(local_project, title, description) -> PublishedWork
 ```
+
+maker-sdk 只提供本地能力：工程检查、只读快照、受支持 manifest 版本判断、归档读写、资产字节、
+缩略图所需本地渲染数据以及 size/SHA-256 摘要。宿主 application service 负责把这些本地产物接到
+CommunityPort/AssetPort，并负责取消、超时、重试和可见状态。
 
 最小可见 DTO：
 
@@ -154,7 +171,7 @@ PublishedWork {
 
 ## 5. 现有 MCP 映射与调用例子
 
-以下 JSON 是 maker-sdk adapter 的底层映射，不是让 QML 直接调用的 API。
+以下 JSON 是 maker-desktop application service 的底层映射，不是让 QML 或 maker-sdk 直接调用的 API。
 
 登录：
 
@@ -238,9 +255,10 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 
 1. `work.list` 返回卡片摘要；缩略图分别进入 `loading/ready/failed/missing`，单张失败不清空整页。
 2. 点击卡片调用 `work.get`。作品不存在显示“作品已不可用”，不沿用缓存详情冒充成功。
-3. maker-sdk 解析 `project` 稳定引用并取得临时 GET URL；按真实字节显示进度，未知长度时显示进行中。
-4. 下载到目标目录同文件系统的临时文件，校验 size、SHA-256、ZIP、`.cavo` manifest 与支持版本。
-5. 全部成功后原子改名并加载；随后才切换工作区、清空旧选择/撤销瞬态并标记来源。
+3. 宿主 Asset application service 解析 `project` 稳定引用并取得临时 GET URL；按真实字节显示进度，
+   未知长度时显示进行中。
+4. 宿主把下载字节和摘要交给 maker-sdk；maker-sdk 校验 size、SHA-256、归档、工程 manifest 与支持版本。
+5. 全部成功后宿主原子落盘并让 maker-sdk 加载；随后才切换工作区、清空旧选择/撤销瞬态并标记来源。
 
 切换到新工程后，旧工程的 CAM 计划一律失效，必须基于新工程重新生成；不得沿用旧 CAM 冒充模板
 已经可加工。
@@ -251,8 +269,9 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 ### 6.2 发布
 
 1. 若未登录或 JWT 过期，停在登录要求；不得回退为 `demo-owner` 发布者。
-2. maker-sdk 固定一个只读工程快照，检查并写出 `.cavo` v2，同时从同一快照生成缩略图。
-3. 对两个字节流分别计算 size/SHA-256，申请 upload ticket 并 PUT；任一失败则 Work 不登记。
+2. maker-sdk 固定一个只读工程快照，按其当前共享工程契约检查并写出带 manifest 版本的归档，同时
+   提供同一快照的缩略图数据、资产字节和摘要。
+3. 宿主 application service 对两个字节流申请 upload ticket 并 PUT；任一失败则 Work 不登记。
 4. 两个 PUT 成功后，以同一 `client_publish_id` 调用 `work.publish`；超时可原样重试。
 5. 得到 `work_id` 后调用 `work.get` 复核可见，再显示“已发布”。本地后续修改显示为“有未发布更改”。
 
@@ -263,7 +282,8 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 
 - user JWT 是 community 发布者身份的唯一来源；community 继续本地验签 `EdDSA`、从 `sub` 取
   user_id，不在运行期回调 user。JWT、密码、预签名 URL 不写日志、工程包或社区数据库。
-- 浏览 list/get 维持公开；发布仍需 JWT。作者显示名不是权限依据，所有权只比较 user_id。
+- 浏览 list/get 维持公开；发布仍需 JWT。作者一期允许直接显示稳定 user_id，或复用当前环境已有的
+  公开资料字段；不为了显示名增加账号平台能力。展示文本不是权限依据，所有权只比较 user_id。
 - 本机 demo 同时显示“社区账号”和“本机演示文件空间”状态；`demo-owner` 不得显示成已绑定账号。
 - community artifact 必须引用由批准的对象存储签发的 object key；不得接受任意 `file://`、公网 HTTP
   或路径穿越形式作为新发布作品的 project/thumbnail 引用。
@@ -275,15 +295,16 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 
 保持现有 Go 服务和 MCP 门面，不另建第二个社区后端：
 
-1. 在现有 `ArtifactRef` 增加 `sha256/size_bytes/format_version`，校验稳定 URI、kind、MIME、大小和
-   project/thumbnail 唯一性；JSONB 延续原表，可兼容旧行。
-2. 为 Work 增加 `client_publish_id` 与发布者联合唯一约束，实现 `work.publish` 幂等重放；增加一条迁移，
-   不改旧 `work_id`。
+1. 在现有 `ArtifactRef` 增加可选 `sha256/size_bytes/format_version`；带 `client_publish_id` 的新 Studio
+   发布严格校验稳定引用、kind、MIME、大小和 project/thumbnail 唯一性，旧调用与旧 JSONB 行继续兼容。
+2. 为 Work 增加 nullable `client_publish_id`，以非空值和发布者建立部分唯一约束，实现新 Studio 发布的
+   幂等重放；旧调用不传时保持既有语义，不改旧 `work_id`。
 3. `work.list` 摘要投影一个可选 thumbnail 引用；仍不做全文搜索、标签或推荐。
 4. demo Compose 增加独立 community PostgreSQL、迁移和 community-service。验签公钥从 user 的同一
    Ed25519 私钥派生后以环境变量注入，community 不在运行期拉取 user。
-5. maker-sdk 实现 Account/Community/Asset adapter、`.cavo` 原子打开、发布快照和可见状态；Qt/QML
-   只消费该门面。网络实现与 Qt 模块选择由 maker-desktop 规格按工程准则第十二节审核。
+5. maker-desktop application services 实现 Account/Community/Asset 网络 adapter、原子落盘、发布编排
+   和可见状态；maker-sdk 只实现工程检查、快照、归档、资产字节与摘要等本地能力。Qt/QML 只消费宿主
+   门面。网络实现与 Qt 模块选择由 maker-desktop 规格按工程准则第十二节审核。
 
 ## 9. 验收
 
@@ -291,9 +312,12 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 
 - 未登录可浏览 list/get；真实账号登录后发布，community 记录的 publisher_user_id 等于 JWT `sub`。
 - 一页卡片能显示真实 thumbnail；缺失或下载失败显示明确占位，不影响其他卡片。
-- 一个 `.cavo` v2 工程经上传、发布、详情、下载、SHA/size 校验后原子打开，内容与发布快照一致。
+- 一个 maker-sdk 支持版本的工程经上传、发布、详情、下载、SHA/size 校验后原子打开，内容与发布
+  快照一致；另覆盖旧 `.cavo` v2 兼容读取。
 - 损坏 ZIP、错误 hash、超出支持版本、对象不存在或无下载权限时，当前工作区逐字节/状态均不变。
 - 同一 `client_publish_id` 在响应丢失后重试只得到一个 `work_id`；同 key 不同载荷返回冲突。
+- 不带 `client_publish_id` 的旧 `work.publish` 请求与旧三字段 artifact 继续按既有语义成功，不被新
+  Studio 严格校验破坏。
 - 发布任一阶段失败不出现 Work 成功状态；成功后 `work.get` 可读，且本地再编辑显示未发布更改。
 - demo 环境明确显示 `demo-owner` 资产边界；不得把 `identity_linked=false` 展示成生产身份已打通。
 - 设备照片若参与 Studio 定位，PUT 未完成、对象不存在、元数据未关联或标定无效时必须显示不可用；
@@ -306,8 +330,8 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
    Repository、MCP handler 的相关测试与迁移兼容测试。
 2. **部署**：在现有 demo Compose 增加 community_db/community-service 与公钥注入；保持三库独占，
    不改现有共享容器数据，不把密钥写入仓库或 `.demo-env`。
-3. **maker-sdk 接缝**：按本文件的 Qt 宿主门面实现 account/community/asset adapter，完成稳定 URI、
-   上传/下载、校验、原子打开、发布状态和取消语义；具体落点由 maker-sdk 规格确定。
+3. **宿主与 maker-sdk 接缝**：maker-desktop application services 实现 account/community/asset 网络
+   编排、稳定 URI 解析、上传/下载和状态；maker-sdk 实现工程检查、快照、归档、字节摘要与加载。
 4. **Studio 页面**：原生 QML 实现卡片、详情、登录要求、下载/发布真实状态；不嵌网页、不复制后端逻辑。
 5. **最小相关检查**：community 单元/持久化/MCP 测试，maker-sdk 的坏包与原子失败测试，以及一次真实
    user → community → object store → 本地打开闭环。最终交互效果由用户验收。
@@ -316,18 +340,17 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 
 以下事项超出 maker-cloud 单仓权限，本规格不自行改别仓：
 
-1. **公开作品对象读取**：当前 `presign_download` 只允许同一 IoT owner。本机 demo 可共享
-   `demo-owner`，但生产多用户浏览需要“已发布 Work 可换取临时 GET”的授权接缝；应由现有 asset/IoT
-   能力扩展还是由 community 增加受限 resolver，需总架构统一，不能公开 bucket 或让客户端伪造 owner。
+1. **公开作品对象读取**：一期演示现在就采用明确标注的 `demo-owner` 共享资产空间 + 真实 JWT 发布者，
+   不把生产映射作为 demo 开工前置。生产多用户浏览仍需要“已发布 Work 可换取临时 GET”的授权接缝；
+   应由现有 asset/IoT 能力扩展还是由 community 增加受限 resolver，需总架构统一，不能公开 bucket 或
+   让客户端伪造 owner。
 2. **user_id 与 IoT owner 映射**：当前 `identity_linked=false`。生产上传归属、设备归属与登录用户如何
    对齐须统一身份契约；一期 demo 必须显式分开两种身份。
-3. **作者显示名**：生产 user 门面没有公开按 user_id 查询资料的 tool，现有
-   `account.list_public_users` 仅 dev 可用。需决定增加最小公开资料查询，或在 Work 发布时保存不可变作者展示快照；
-   不借此扩成社交账号平台。
-4. **设备照片元数据接缝**：短期 PUT/GET 可直接复用现有 S3 预签名能力；device/photo/calibration
+3. **设备照片元数据接缝**：短期 PUT/GET 可直接复用现有 S3 预签名能力；device/photo/calibration
    关联、完成态与当前照片查询由 iot-sdk 照片规格定义。maker-cloud 只复用最终契约，不另建照片存储。
-5. **maker-sdk API 与 `.cavo` 契约载体**：本文件定义可见语义；最终函数名、错误码、线程/取消模型由
-   maker-sdk 与 Qt 宿主规格统一。`.cavo` schema 继续以 `maker-kit/core-contract` 为单一真源，不在本仓复制。
+4. **宿主 API 与工程契约**：Account/Community/Asset 网络 API、错误码、线程/取消模型由 maker-desktop
+   application services 规格统一；新版共享工程契约由 maker-sdk 持有，`maker-kit/core-contract` 仅作旧
+   v2 兼容参考，本仓不复制两者 schema。
 
-上述 1、2 是生产身份与公开下载的硬缺口；在裁决并实现前，只能验收明确标注的本机 demo 闭环，
-不得宣称多用户生产社区已经完成。
+上述 1、2 是生产身份与公开下载的后续硬缺口，不阻塞明确标注的本机 demo 闭环立即实现和验收；
+demo 通过也不得宣称多用户生产社区已经完成。
