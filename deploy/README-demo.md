@@ -152,3 +152,42 @@ go run ./cmd/community-seed
 ```
 
 重复运行会按标题、描述和两类产物摘要识别已导入版本，不重复创建 Work。
+
+### 导入精选灵感物料
+
+`services/community/seed/curated-v1/` 是与代码解耦的精选物料包。每条都保留逐资产来源、作者、
+CC0 1.0 URL/版本、下载日期、原始文件 SHA-256、真实尺寸和修改说明。它们只有 `thumbnail`，明确是
+灵感/素材而非可编辑工程；Studio 不得对缺少 `project` 的条目显示“打开工程”。先做离线校验：
+
+```sh
+cd ../services/community
+COMMUNITY_SEED_CURATED_MANIFEST=seed/curated-v1/manifest.json \
+COMMUNITY_SEED_DRY_RUN=1 \
+go run ./cmd/community-seed
+```
+
+校验通过后，用与工程范例相同的环境变量提供本机 seed 账号，再运行：
+
+```sh
+COMMUNITY_SEED_CURATED_MANIFEST=seed/curated-v1/manifest.json \
+COMMUNITY_SEED_USER_NAME='<dev seed account>' \
+COMMUNITY_SEED_USER_PASSWORD='<temporary password>' \
+go run ./cmd/community-seed
+```
+
+重复运行会按标题、描述和缩略图摘要收敛，不重复创建条目。精选灵感使用兼容的旧发布形状，不传
+`client_publish_id`：严格 Studio 发布契约仍只接受真实的 `project + thumbnail`，不会把图片冒充工程。
+
+无需账号、只读确认 manifest 中每条都已经存在：
+
+```sh
+COMMUNITY_SEED_CURATED_MANIFEST=seed/curated-v1/manifest.json \
+COMMUNITY_SEED_VERIFY_ONLY=1 \
+go run ./cmd/community-seed
+```
+
+只读核验当前社区和对象字节时，不需要账号：
+
+```sh
+COMMUNITY_SEED_AUDIT_ONLY=1 go run ./cmd/community-seed
+```

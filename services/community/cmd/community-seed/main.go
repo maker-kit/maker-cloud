@@ -15,6 +15,7 @@ import (
 
 type settings struct {
 	examplesRoot string
+	curatedFile  string
 	communityURL string
 	assetAPIURL  string
 	assetOwner   string
@@ -22,6 +23,9 @@ type settings struct {
 	userMCPURL   string
 	userName     string
 	userPassword string
+	dryRun       bool
+	auditOnly    bool
+	verifyOnly   bool
 }
 
 func main() {
@@ -37,25 +41,49 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(cfg.examplesRoot)
-	if err != nil {
-		return fmt.Errorf("read examples: %w", err)
-	}
+
 	var directories []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			directories = append(directories, filepath.Join(cfg.examplesRoot, entry.Name()))
+	if cfg.examplesRoot != "" {
+		entries, err := os.ReadDir(cfg.examplesRoot)
+		if err != nil {
+			return fmt.Errorf("read examples: %w", err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				directories = append(directories, filepath.Join(cfg.examplesRoot, entry.Name()))
+			}
+		}
+		sort.Strings(directories)
+	}
+
+	var curated []preparedCurated
+	if cfg.curatedFile != "" {
+		curated, err = prepareCuratedManifest(cfg.curatedFile)
+		if err != nil {
+			return fmt.Errorf("prepare curated manifest: %w", err)
 		}
 	}
-	sort.Strings(directories)
-	if len(directories) == 0 {
-		return errors.New("examples root contains no project directories")
+	if len(directories) == 0 && len(curated) == 0 && !cfg.auditOnly {
+		return errors.New("seed input contains no projects or curated items")
 	}
+	if cfg.dryRun {
+		fmt.Printf("community-seed: validated projects=%d curated=%d\n", len(directories), len(curated))
+		return nil
+	}
+
+	token, err := resolveToken(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	cfg.token = token
 	client, err := newSeedClient(ctx, cfg.communityURL, cfg.assetAPIURL, cfg.assetOwner, cfg.token)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	if cfg.auditOnly {
+		return client.printAudit(ctx)
+	}
 	for _, directory := range directories {
 		result, err := prepareExample(ctx, directory)
 		if err != nil {
@@ -66,8 +94,15 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("check %s: %w", result.slug, err)
 		}
 		if exists {
-			fmt.Printf("community-seed: %s already present\n", result.slug)
+			verb := "already present"
+			if cfg.verifyOnly {
+				verb = "verified"
+			}
+			fmt.Printf("community-seed: %s %s\n", result.slug, verb)
 			continue
+		}
+		if cfg.verifyOnly {
+			return fmt.Errorf("verify %s: work is missing", result.slug)
 		}
 		workID, err := client.publish(ctx, result)
 		if err != nil {
@@ -75,12 +110,35 @@ func run(ctx context.Context) error {
 		}
 		fmt.Printf("community-seed: %s -> %s\n", result.slug, workID)
 	}
+	for _, item := range curated {
+		exists, err := client.hasCuratedWork(ctx, item)
+		if err != nil {
+			return fmt.Errorf("check %s: %w", item.Slug, err)
+		}
+		if exists {
+			verb := "already present"
+			if cfg.verifyOnly {
+				verb = "verified"
+			}
+			fmt.Printf("community-seed: %s %s\n", item.Slug, verb)
+			continue
+		}
+		if cfg.verifyOnly {
+			return fmt.Errorf("verify %s: work is missing", item.Slug)
+		}
+		workID, err := client.publishCurated(ctx, item)
+		if err != nil {
+			return fmt.Errorf("publish %s: %w", item.Slug, err)
+		}
+		fmt.Printf("community-seed: %s -> %s\n", item.Slug, workID)
+	}
 	return nil
 }
 
 func loadSettings(ctx context.Context) (settings, error) {
 	result := settings{
 		examplesRoot: os.Getenv("COMMUNITY_SEED_EXAMPLES_ROOT"),
+		curatedFile:  os.Getenv("COMMUNITY_SEED_CURATED_MANIFEST"),
 		communityURL: envOr("COMMUNITY_SEED_MCP_URL", "http://127.0.0.1:8082"),
 		assetAPIURL:  envOr("COMMUNITY_SEED_ASSET_API_URL", "http://127.0.0.1:8080"),
 		assetOwner:   envOr("COMMUNITY_SEED_ASSET_OWNER_ID", "demo-owner"),
@@ -88,21 +146,31 @@ func loadSettings(ctx context.Context) (settings, error) {
 		userMCPURL:   envOr("COMMUNITY_SEED_USER_MCP_URL", "http://127.0.0.1:8081"),
 		userName:     os.Getenv("COMMUNITY_SEED_USER_NAME"),
 		userPassword: os.Getenv("COMMUNITY_SEED_USER_PASSWORD"),
+		dryRun:       os.Getenv("COMMUNITY_SEED_DRY_RUN") == "1",
+		auditOnly:    os.Getenv("COMMUNITY_SEED_AUDIT_ONLY") == "1",
+		verifyOnly:   os.Getenv("COMMUNITY_SEED_VERIFY_ONLY") == "1",
 	}
-	if result.examplesRoot == "" {
-		return settings{}, errors.New("COMMUNITY_SEED_EXAMPLES_ROOT is required")
-	}
-	if result.token == "" {
-		if result.userName == "" || result.userPassword == "" {
-			return settings{}, errors.New("provide COMMUNITY_SEED_TOKEN or seed user name/password")
-		}
-		token, err := loginSeedUser(ctx, result.userMCPURL, result.userName, result.userPassword)
-		if err != nil {
-			return settings{}, err
-		}
-		result.token = token
+	if result.examplesRoot == "" && result.curatedFile == "" && !result.auditOnly {
+		return settings{}, errors.New("provide COMMUNITY_SEED_EXAMPLES_ROOT or COMMUNITY_SEED_CURATED_MANIFEST")
 	}
 	return result, nil
+}
+
+func resolveToken(ctx context.Context, cfg settings) (string, error) {
+	if cfg.auditOnly || cfg.verifyOnly {
+		return "", nil
+	}
+	if cfg.token != "" {
+		return cfg.token, nil
+	}
+	if cfg.userName == "" || cfg.userPassword == "" {
+		return "", errors.New("provide COMMUNITY_SEED_TOKEN or seed user name/password")
+	}
+	token, err := loginSeedUser(ctx, cfg.userMCPURL, cfg.userName, cfg.userPassword)
+	if err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 func envOr(name, fallback string) string {

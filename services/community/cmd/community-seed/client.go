@@ -20,6 +20,13 @@ type seedClient struct {
 	assetAPI string
 	owner    string
 	token    string
+	works    []workSummary
+	loaded   bool
+}
+
+type workSummary struct {
+	WorkID string `json:"work_id"`
+	Title  string `json:"title"`
 }
 
 func newSeedClient(ctx context.Context, communityURL, assetAPI, owner, token string) (*seedClient, error) {
@@ -40,43 +47,77 @@ func newSeedClient(ctx context.Context, communityURL, assetAPI, owner, token str
 func (c *seedClient) Close() { _ = c.session.Close() }
 
 func (c *seedClient) hasWork(ctx context.Context, example preparedExample) (bool, error) {
+	items, err := c.listAll(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, item := range items {
+		if item.Title != example.title {
+			continue
+		}
+		detail, err := c.get(ctx, item.WorkID)
+		if err == nil && detail.Description == example.description && detail.hasDigests(example.projectSHA, example.thumbnailSHA) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (c *seedClient) hasCuratedWork(ctx context.Context, item preparedCurated) (bool, error) {
+	items, err := c.listAll(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, summary := range items {
+		if summary.Title != item.Title {
+			continue
+		}
+		detail, err := c.get(ctx, summary.WorkID)
+		if err == nil && detail.Description == item.Description && detail.hasDigest("thumbnail", item.SHA256) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (c *seedClient) listAll(ctx context.Context) ([]workSummary, error) {
+	if c.loaded {
+		return c.works, nil
+	}
 	for offset := 0; ; offset += 100 {
 		result, err := c.session.CallTool(ctx, &mcp.CallToolParams{
 			Name: "work.list", Arguments: map[string]any{"limit": 100, "offset": offset},
 		})
 		if err != nil || result.IsError {
-			return false, errors.New("work.list failed")
+			return nil, errors.New("work.list failed")
 		}
 		var list struct {
-			Items []struct {
-				WorkID string `json:"work_id"`
-				Title  string `json:"title"`
-			} `json:"items"`
+			Items []workSummary `json:"items"`
 		}
 		if err := decodeStructured(result, &list); err != nil {
-			return false, err
+			return nil, err
 		}
-		for _, item := range list.Items {
-			if item.Title != example.title {
-				continue
-			}
-			detail, err := c.get(ctx, item.WorkID)
-			if err == nil && detail.Description == example.description && detail.hasDigests(example.projectSHA, example.thumbnailSHA) {
-				return true, nil
-			}
-		}
+		c.works = append(c.works, list.Items...)
 		if len(list.Items) < 100 {
-			return false, nil
+			c.loaded = true
+			return c.works, nil
 		}
 	}
 }
 
 type workDetail struct {
-	Description string `json:"description"`
-	Artifacts   []struct {
-		Kind   string `json:"kind"`
-		SHA256 string `json:"sha256"`
-	} `json:"artifacts"`
+	WorkID      string         `json:"work_id"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Artifacts   []workArtifact `json:"artifacts"`
+}
+
+type workArtifact struct {
+	URL       string `json:"url"`
+	Kind      string `json:"kind"`
+	MimeType  string `json:"mime_type"`
+	SHA256    string `json:"sha256"`
+	SizeBytes *int64 `json:"size_bytes"`
 }
 
 func (d workDetail) hasDigests(project, thumbnail string) bool {
@@ -85,6 +126,15 @@ func (d workDetail) hasDigests(project, thumbnail string) bool {
 		seen[artifact.Kind] = artifact.SHA256
 	}
 	return seen["project"] == project && seen["thumbnail"] == thumbnail
+}
+
+func (d workDetail) hasDigest(kind, sha256 string) bool {
+	for _, artifact := range d.Artifacts {
+		if artifact.Kind == kind && artifact.SHA256 == sha256 {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *seedClient) get(ctx context.Context, workID string) (workDetail, error) {
@@ -131,6 +181,36 @@ func (c *seedClient) publish(ctx context.Context, example preparedExample) (stri
 	if err := decodeStructured(result, &output); err != nil || output.WorkID == "" {
 		return "", errors.New("work.publish returned invalid output")
 	}
+	c.works = append(c.works, workSummary{WorkID: output.WorkID, Title: example.title})
+	return output.WorkID, nil
+}
+
+func (c *seedClient) publishCurated(ctx context.Context, item preparedCurated) (string, error) {
+	thumbnail, err := c.upload(ctx, item.MimeType, item.body)
+	if err != nil {
+		return "", err
+	}
+	// Inspiration entries intentionally omit project and therefore use the compatible legacy publish shape.
+	result, err := c.session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "work.publish",
+		Arguments: map[string]any{
+			"token": c.token, "title": item.Title, "description": item.Description,
+			"artifacts": []map[string]any{{
+				"url": "cavo-object:" + thumbnail, "kind": "thumbnail", "mime_type": item.MimeType,
+				"sha256": item.SHA256, "size_bytes": len(item.body),
+			}},
+		},
+	})
+	if err != nil || result.IsError {
+		return "", errors.New("work.publish failed")
+	}
+	var output struct {
+		WorkID string `json:"work_id"`
+	}
+	if err := decodeStructured(result, &output); err != nil || output.WorkID == "" {
+		return "", errors.New("work.publish returned invalid output")
+	}
+	c.works = append(c.works, workSummary{WorkID: output.WorkID, Title: item.Title})
 	return output.WorkID, nil
 }
 
