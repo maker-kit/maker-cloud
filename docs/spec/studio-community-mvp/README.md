@@ -1,6 +1,6 @@
 # Cavo Studio 社区一期规格
 
-状态：社区发布/列表/详情/删除与 demo 部署已实现；本轮“更新 + 真实对象校验 + 范例导入”增量待总架构审核。
+状态：社区 CRUD、真实对象校验与范例导入已实现并通过候选镜像闭环；运行中 8082 服务按“不重启”约束仍为上一镜像，待正常部署切换。
 
 ## 1. 核心场景与边界
 
@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 账号 | `services/user` 已实现注册、登录、资料与 Ed25519 JWT；`account.login` 返回 `user_id` 和 1 小时 JWT | 直接复用真实登录，JWT 只进入宿主会话与受保护 MCP 调用 |
 | 社区元数据 | `services/community` 已实现 `work.publish/list/get/delete`、JWT 本地验签、Studio 产物校验、缩略图摘要与发布幂等 | 沿用现有 `work.*`，只补 owner-only `work.update`，不另建平行“社区图片 API” |
-| community 部署 | demo Compose 已运行独立 community PostgreSQL 与 community-service；2026-11-12 运行库有 3 条 Work，其中仅 1 条有真实可读 thumbnail | 保持独立数据库与服务；增加可重复的范例导入命令，不把范例硬编码进 Studio UI |
+| community 部署 | demo Compose 已运行独立 community PostgreSQL 与 community-service；2026-11-12 运行库有 7 条 Work、5 条真实可读 thumbnail，另有 2 条 legacy 无缩略图 | 保持独立数据库与服务；可重复范例导入不覆盖旧作品，也不把范例硬编码进 Studio UI |
 | 对象存储 | IoT cloud 已实现 owner 作用域内的 `presign_upload` / `presign_download`；二进制直传 S3 兼容存储 | maker-desktop 的 Asset application service 复用这两个能力，community 只存稳定引用，不存二进制或预签名 URL |
 | 设备底板照片 | 现有预签名能力已接受合法图片 MIME，但 `file_objects` 只有 owner/object_key/content_type/created_at，尚无设备、拍摄时间或标定关联 | 图片字节继续走同一 S3 兼容存储；设备照片元信息由 IoT 领域补最小关联，不并入 Work |
 | 身份接缝 | community 认 user JWT 的 `sub`；IoT 仍认 `X-Iot-Owner-Id` opaque owner | 本机演示可显式使用 `demo-owner`；它不等于登录 user_id，界面不得假装已完成身份映射 |
