@@ -126,6 +126,72 @@
 拍摄时间、内容类型及定位/标定有效性关联，并提供按设备读取当前照片元信息的 MCP 能力。字段名和 tool
 名称以 iot-sdk 照片规格与总架构合并结果为准；maker-cloud 不在本规格里自行修改 IoT 协议。
 
+### 3.5 分类、用途与来源署名（公共契约草案，未实现）
+
+> 本节只供总架构与 Desktop review。公共契约确认前不改数据库、Work 核或已导入的 40 条数据，
+> 也不以标题前缀/描述文本作为生产查询协议。
+
+Work 拟增加三个结构化字段：
+
+```text
+category = nameplate | pattern | glass | furniture | uncategorized
+support  = editable | inspiration | unknown
+
+source_attribution? {
+  original_title, creator, source_url, license_id, license_url
+}
+```
+
+- `category` 是题材，不代表可加工能力；客户端自行本地化显示为“铭牌装饰、图案手绘、玻璃、家具”。
+  博物馆玻璃艺术照片是 `glass + inspiration`，真实玻璃内雕工程才可为 `glass + editable`。
+- `support` 是服务端根据已验证产物形状写定的事实，不由标题或客户端按钮推断：严格
+  `project + thumbnail` 工程为 `editable`；只有图片且有完整来源署名的内容为 `inspiration`；
+  旧形状无法确认时为 `unknown`。缺 `project` 的条目不得显示“打开工程”。
+- `publisher_user_id` 继续是 Work 所有权及更新/删除权限依据，唯一来源是发布 JWT 的 `sub`。
+  `source_attribution.creator` 只表达原作者/馆藏来源，不参与授权，也不得把外部作者作品显示成 Cavo 原创。
+- 新 Studio 发布/更新应提交 `category`；`support` 由 community 在完成 artifact 校验后派生。
+  `inspiration` 新写入路径还必须提交 `source_attribution`，并对 thumbnail 走同一 `AssetInspector`；
+  旧发布形状继续兼容，但默认落为 `uncategorized + unknown`。
+
+`work.list` 拟在现有参数上追加可选过滤，不新增平行服务：
+
+```jsonc
+{
+  "publisher_user_id": "<public profile filter, optional>",
+  "mine": true,
+  "token": "<required only when mine=true>",
+  "category": "glass",
+  "support": "inspiration",
+  "limit": 20,
+  "offset": 0
+}
+```
+
+- `mine` 缺省为 `false`。`mine=true` 时必须提供 user JWT，community 验签后只用 `sub` 过滤；
+  此时 `publisher_user_id` 必须省略。`demo-owner` 仍只是本机 Asset owner，永远不用于“我的发布”。
+- `publisher_user_id` 保留公开作者页过滤语义；它不是“我的发布”的身份声明，也不授予写权限。
+- `category`、`support`、发布者条件按 AND 组合，在数据库中先过滤，再按现有
+  `created_at DESC, work_id DESC` 排序，最后应用 `offset/limit`。offset 始终相对过滤后的结果集，
+  Desktop 的分类 tab 不得先取全量或逐条 `work.get` 后再过滤当前页。
+- `category=uncategorized` 匹配旧行 NULL，`support=unknown` 匹配旧行 NULL。未传过滤条件保持当前
+  全部作品行为。未知枚举值返回字段错误，不静默退回全量。
+- `work.list` 的每个 `WorkCard` 直接返回 `category` 与 `support`；`work.get` 的 `WorkDetail`
+  另返回可选 `source_attribution`。旧服务缺少这些响应字段时，新 Desktop 必须按
+  `uncategorized + unknown` 降级；旧 Desktop 会忽略新字段。
+
+数据库采用 additive nullable 列与枚举 CHECK；读取层把 NULL 映射为上述显式默认值。首次 backfill
+只消费经过 review 的 seed 元数据映射，以标题、描述和 artifact SHA-256 的完整组合做唯一匹配：
+
+- 33 条精选馆藏写入其 manifest 中的四类题材、`inspiration` 与逐资产来源署名；`ornament` seed 类别
+  映射为公共枚举 `nameplate`。
+- 4 条 desktop 范例按实际工程写入 `editable`：门牌/工作室铭牌为 `nameplate`，玻璃内雕为 `glass`，
+  单板榫卯桌为 `furniture`。
+- 匹配为 0 或多行时整项拒绝并报告，不按标题前缀猜测；其余 3 条 legacy 保持 NULL，读取为
+  `uncategorized + unknown`。backfill 不删除、不重发、不改发布者与 artifact 引用。
+
+该迁移允许旧二进制忽略新列；回滚服务不要求删除分类数据。`work.update` 是否上线仍服从独立的
+community-service 单服务部署授权，本契约 review 不构成部署许可。
+
 ## 4. Qt 宿主最小门面
 
 QML 只绑定状态和发起意图。AccountSession、CommunityPort、AssetPort 以及 MCP/HTTP/JWT/预签名
