@@ -21,12 +21,22 @@ type artifactRefIO struct {
 	FormatVersion *int   `json:"format_version,omitempty"`
 }
 
+type sourceAttributionIO struct {
+	OriginalTitle string `json:"original_title"`
+	Creator       string `json:"creator"`
+	SourceURL     string `json:"source_url"`
+	LicenseID     string `json:"license_id"`
+	LicenseURL    string `json:"license_url"`
+}
+
 type publishIn struct {
-	Token           string          `json:"token" jsonschema:"操作者 JWT"`
-	ClientPublishID *string         `json:"client_publish_id,omitempty" jsonschema:"新版 Studio 发布幂等 UUID；旧调用可省略"`
-	Title           string          `json:"title" jsonschema:"作品标题"`
-	Description     string          `json:"description,omitempty" jsonschema:"作品描述"`
-	Artifacts       []artifactRefIO `json:"artifacts" jsonschema:"产物引用，至少一条"`
+	Token           string               `json:"token" jsonschema:"操作者 JWT"`
+	ClientPublishID *string              `json:"client_publish_id,omitempty" jsonschema:"新版 Studio 发布幂等 UUID；旧调用可省略"`
+	Title           string               `json:"title" jsonschema:"作品标题"`
+	Description     string               `json:"description,omitempty" jsonschema:"作品描述"`
+	Artifacts       []artifactRefIO      `json:"artifacts" jsonschema:"产物引用，至少一条"`
+	Category        *string              `json:"category,omitempty" jsonschema:"题材：nameplate/pattern/glass/furniture"`
+	Attribution     *sourceAttributionIO `json:"source_attribution,omitempty" jsonschema:"外部原作署名；灵感内容必填"`
 }
 type publishOut struct {
 	WorkID string `json:"work_id"`
@@ -34,6 +44,10 @@ type publishOut struct {
 
 type listIn struct {
 	PublisherUserID *string `json:"publisher_user_id,omitempty" jsonschema:"按发布者过滤，省略表示不过滤"`
+	Mine            bool    `json:"mine,omitempty" jsonschema:"只看当前 JWT sub 发布的作品"`
+	Token           string  `json:"token,omitempty" jsonschema:"mine 模式下必填的用户 JWT"`
+	Category        *string `json:"category,omitempty" jsonschema:"题材过滤"`
+	Support         *string `json:"support,omitempty" jsonschema:"用途过滤：editable/inspiration/unknown"`
 	Limit           int     `json:"limit" jsonschema:"每页条数"`
 	Offset          int     `json:"offset" jsonschema:"偏移"`
 }
@@ -42,6 +56,8 @@ type workSummaryIO struct {
 	Title           string         `json:"title"`
 	Thumbnail       *artifactRefIO `json:"thumbnail,omitempty"`
 	PublisherUserID string         `json:"publisher_user_id"`
+	Category        string         `json:"category"`
+	Support         string         `json:"support"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
 }
@@ -53,21 +69,26 @@ type getIn struct {
 	WorkID string `json:"work_id" jsonschema:"作品标识"`
 }
 type workDetailIO struct {
-	WorkID          string          `json:"work_id"`
-	Title           string          `json:"title"`
-	Description     string          `json:"description"`
-	Artifacts       []artifactRefIO `json:"artifacts"`
-	PublisherUserID string          `json:"publisher_user_id"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
+	WorkID          string               `json:"work_id"`
+	Title           string               `json:"title"`
+	Description     string               `json:"description"`
+	Artifacts       []artifactRefIO      `json:"artifacts"`
+	PublisherUserID string               `json:"publisher_user_id"`
+	Category        string               `json:"category"`
+	Support         string               `json:"support"`
+	Attribution     *sourceAttributionIO `json:"source_attribution,omitempty"`
+	CreatedAt       time.Time            `json:"created_at"`
+	UpdatedAt       time.Time            `json:"updated_at"`
 }
 
 type updateIn struct {
-	Token       string          `json:"token" jsonschema:"操作者 JWT"`
-	WorkID      string          `json:"work_id" jsonschema:"作品标识"`
-	Title       string          `json:"title" jsonschema:"作品标题"`
-	Description string          `json:"description,omitempty" jsonschema:"作品描述"`
-	Artifacts   []artifactRefIO `json:"artifacts" jsonschema:"完整 project 与 thumbnail 产物集合"`
+	Token       string               `json:"token" jsonschema:"操作者 JWT"`
+	WorkID      string               `json:"work_id" jsonschema:"作品标识"`
+	Title       string               `json:"title" jsonschema:"作品标题"`
+	Description string               `json:"description,omitempty" jsonschema:"作品描述"`
+	Artifacts   []artifactRefIO      `json:"artifacts" jsonschema:"完整 project 与 thumbnail 产物集合"`
+	Category    *string              `json:"category,omitempty" jsonschema:"题材；省略时保留"`
+	Attribution *sourceAttributionIO `json:"source_attribution,omitempty" jsonschema:"来源署名；省略时保留"`
 }
 type updateOut struct {
 	WorkID    string    `json:"work_id"`
@@ -90,6 +111,8 @@ func (s *MCPServer) handlePublish(ctx context.Context, _ *mcp.CallToolRequest, i
 		Title:           in.Title,
 		Description:     in.Description,
 		Artifacts:       toArtifactRefs(in.Artifacts),
+		Category:        toCategory(in.Category),
+		Attribution:     toAttribution(in.Attribution),
 	})
 	if err != nil {
 		return errResult(err), publishOut{}, nil
@@ -100,6 +123,10 @@ func (s *MCPServer) handlePublish(ctx context.Context, _ *mcp.CallToolRequest, i
 func (s *MCPServer) handleList(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, listOut, error) {
 	res, err := s.core.List(ctx, work.ListQuery{
 		PublisherUserID: in.PublisherUserID,
+		Mine:            in.Mine,
+		Token:           in.Token,
+		Category:        toCategory(in.Category),
+		Support:         toSupport(in.Support),
 		Limit:           in.Limit,
 		Offset:          in.Offset,
 	})
@@ -113,6 +140,8 @@ func (s *MCPServer) handleList(ctx context.Context, _ *mcp.CallToolRequest, in l
 			Title:           it.Title,
 			Thumbnail:       fromArtifactRef(it.Thumbnail),
 			PublisherUserID: it.PublisherUserID,
+			Category:        string(it.Category),
+			Support:         string(it.Support),
 			CreatedAt:       it.CreatedAt,
 			UpdatedAt:       it.UpdatedAt,
 		})
@@ -131,6 +160,9 @@ func (s *MCPServer) handleGet(ctx context.Context, _ *mcp.CallToolRequest, in ge
 		Description:     d.Description,
 		Artifacts:       fromArtifactRefs(d.Artifacts),
 		PublisherUserID: d.PublisherUserID,
+		Category:        string(d.Category),
+		Support:         string(d.Support),
+		Attribution:     fromAttribution(d.Attribution),
 		CreatedAt:       d.CreatedAt,
 		UpdatedAt:       d.UpdatedAt,
 	}, nil
@@ -139,6 +171,7 @@ func (s *MCPServer) handleGet(ctx context.Context, _ *mcp.CallToolRequest, in ge
 func (s *MCPServer) handleUpdate(ctx context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, updateOut, error) {
 	result, err := s.core.Update(ctx, in.Token, in.WorkID, work.UpdateInput{
 		Title: in.Title, Description: in.Description, Artifacts: toArtifactRefs(in.Artifacts),
+		Category: toCategory(in.Category), Attribution: toAttribution(in.Attribution),
 	})
 	if err != nil {
 		return errResult(err), updateOut{}, nil
@@ -183,6 +216,42 @@ func fromArtifactRef(in *work.ArtifactRef) *artifactRefIO {
 	return &out[0]
 }
 
+func toCategory(value *string) *work.Category {
+	if value == nil {
+		return nil
+	}
+	result := work.Category(*value)
+	return &result
+}
+
+func toSupport(value *string) *work.Support {
+	if value == nil {
+		return nil
+	}
+	result := work.Support(*value)
+	return &result
+}
+
+func toAttribution(value *sourceAttributionIO) *work.SourceAttribution {
+	if value == nil {
+		return nil
+	}
+	return &work.SourceAttribution{
+		OriginalTitle: value.OriginalTitle, Creator: value.Creator, SourceURL: value.SourceURL,
+		LicenseID: value.LicenseID, LicenseURL: value.LicenseURL,
+	}
+}
+
+func fromAttribution(value *work.SourceAttribution) *sourceAttributionIO {
+	if value == nil {
+		return nil
+	}
+	return &sourceAttributionIO{
+		OriginalTitle: value.OriginalTitle, Creator: value.Creator, SourceURL: value.SourceURL,
+		LicenseID: value.LicenseID, LicenseURL: value.LicenseURL,
+	}
+}
+
 // errResult 把核错误译为 MCP isError 结果，保留对外文案、不外泄内部细节。
 func errResult(err error) *mcp.CallToolResult {
 	msg := err.Error()
@@ -194,7 +263,8 @@ func errResult(err error) *mcp.CallToolResult {
 		errors.Is(err, work.ErrAssetUnavailable),
 		errors.Is(err, work.ErrForbidden),
 		errors.Is(err, work.ErrWorkNotFound),
-		errors.Is(err, work.ErrInvalidPagination):
+		errors.Is(err, work.ErrInvalidPagination),
+		errors.Is(err, work.ErrInvalidMetadata):
 	default:
 		msg = "work: 服务内部错误"
 	}

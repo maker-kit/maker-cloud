@@ -1,0 +1,770 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "match": {
+        "title": "铭牌装饰｜Suite of Vases:  Plate 30",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Suite of Vases:  Plate 30》（1746），创作者：Jacques François Saly (French, 1717–1776)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1996.229.31。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "5028045d350c7fb708672934f715242ec5f847eab276fad033ec561a9af0f052"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Suite of Vases:  Plate 30",
+        "creator": "Jacques François Saly (French, 1717–1776)",
+        "source_url": "https://clevelandart.org/art/1996.229.31",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Tea Table",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Tea Table》（c. 1907），创作者：Carlo Bugatti (Italian, 1856–1940)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1991.45。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "3bbd026cf90c6f7bfacbe03c844745b29bf047ddbad3bbf6f44112c2dfbde068"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Tea Table",
+        "creator": "Carlo Bugatti (Italian, 1856–1940)",
+        "source_url": "https://clevelandart.org/art/1991.45",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Hinds House Window",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Hinds House Window》（c. 1900），创作者：Tiffany Glass & Decorating Company (America, New York, 1892–1902)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1966.432。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "1904e37ce8a8159a8d0067a2f63a63323610348ce635c834345dbbedf122fc9e"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Hinds House Window",
+        "creator": "Tiffany Glass & Decorating Company (America, New York, 1892–1902)",
+        "source_url": "https://clevelandart.org/art/1966.432",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Textile fragment (Binakol)",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Textile fragment (Binakol)》（c. early 1900s(?)），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1921.1596。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "2a7c735eeabd48bca8759777753dba5fe7204326e62ca4ccd879ad0becb16cc2"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Textile fragment (Binakol)",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1921.1596",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Design for Decorative Hinges (recto)",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Design for Decorative Hinges (recto)》（mid 1500s），创作者：Luzio Romano (Italian, active 1528–75)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1924.586.a。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "03105834308e87f53c4c3f8a4184ff4a53d935f414d26766287b164fad38b3d7"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Design for Decorative Hinges (recto)",
+        "creator": "Luzio Romano (Italian, active 1528–75)",
+        "source_url": "https://clevelandart.org/art/1924.586.a",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Side Table with Everted Ends",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Side Table with Everted Ends》（late 1500s–1600s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1955.42。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "be3bce38792b3477d02ac82bfa2a477f0671a6ce62d9dbcb2a0d776df16a0ee8"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Side Table with Everted Ends",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1955.42",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Frogs and Lily Pads (Grenouilles et Nénuphars) Vase",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Frogs and Lily Pads (Grenouilles et Nénuphars) Vase》（1909–12），创作者：René Lalique (French, 1860–1945)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2007.180。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "385b91b592d9f1ad5644fecaefe411df1cea35e98c89dd65ef7b969370b94987"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Frogs and Lily Pads (Grenouilles et Nénuphars) Vase",
+        "creator": "René Lalique (French, 1860–1945)",
+        "source_url": "https://clevelandart.org/art/2007.180",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Textile with Palmettes",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Textile with Palmettes》（1200s–1300s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1993.253。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "49eb1b891c8d1683accaf0a36ff87c58bff3d55927706c2fc44d844bc292c79a"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Textile with Palmettes",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1993.253",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Flower Embroidery Design for Silk Manufactory of Lyon",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Flower Embroidery Design for Silk Manufactory of Lyon》（c. 1790），创作者：Jean Baptiste Pillement (French, 1728–1808)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2019.67。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "99da89c076721d798a3fbc280b40838629d5ad978e108348acd6a2ea76a9808c"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Flower Embroidery Design for Silk Manufactory of Lyon",
+        "creator": "Jean Baptiste Pillement (French, 1728–1808)",
+        "source_url": "https://clevelandart.org/art/2019.67",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Globe Work Table (Globustisch)",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Globe Work Table (Globustisch)》（c. 1810–15），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2020.199。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "cfa099e4ca6a3f19b9787fa2ccb4a741b9f49e1094d42999069ea661ee737d18"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Globe Work Table (Globustisch)",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/2020.199",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Hookah Base",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Hookah Base》（c. 1750），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1961.44。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "7e3cc8e855f863ed7ce4cb8cfec3813e0f281641bcf2915efb0c58014352131a"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Hookah Base",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1961.44",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Textile with Diamonds",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Textile with Diamonds》（1000s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1993.139。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "14930ae3112dc4b768894dd79b1cc62fbccbcd5185351d2a24c3c95c7eefe67f"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Textile with Diamonds",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1993.139",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Tughra:  Shah Muhammad bin Ibrahim Khan, al-muzaffar daima (Sultan Mehmed, son of Ibrahim Khan, the eternally victorious; Calligraphy (Ottoman Turkish Signature), Single Page Manuscript",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Tughra:  Shah Muhammad bin Ibrahim Khan, al-muzaffar daima (Sultan Mehmed, son of Ibrahim Khan, the eternally victorious; Calligraphy (Ottoman Turkish Signature), Single Page Manuscript》（1648–87），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1944.525。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "8b445f2be2306b8ba9c8ab12a3cb7dfadc95ddd0cc3e5569fb41e8a7ef0fe400"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Tughra:  Shah Muhammad bin Ibrahim Khan, al-muzaffar daima (Sultan Mehmed, son of Ibrahim Khan, the eternally victorious; Calligraphy (Ottoman Turkish Signature), Single Page Manuscript",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1944.525",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Console Table Depicting Chronos, or Father Time",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Console Table Depicting Chronos, or Father Time》（c. 1700），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1968.31。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "31df1aaa52757c9939b0302eacbd0043e2dcead2fe99cfa009152ccdd2896cd7"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Console Table Depicting Chronos, or Father Time",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1968.31",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Jack-in-the-Pulpit Vase",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Jack-in-the-Pulpit Vase》（c. 1900–1920），创作者：Quezal Art Glass and Decorating Company (American, 1901–1924)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2019.244。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "ca2d573d97e8ff2cd72a051053e6da56637c709a6109762bd2d47596c6edb89a"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Jack-in-the-Pulpit Vase",
+        "creator": "Quezal Art Glass and Decorating Company (American, 1901–1924)",
+        "source_url": "https://clevelandart.org/art/2019.244",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Textile with field of poppies on a golden ground",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Textile with field of poppies on a golden ground》（1600–1750），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1926.22。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "0a04426266bd2d933b9b5de7ebe00b44eb35106d98a2c7bcefd6704c0379a679"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Textile with field of poppies on a golden ground",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1926.22",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Ornamental Panel: Triton Ridden by a Child",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Ornamental Panel: Triton Ridden by a Child》（c. 1505–15），创作者：Giovanni Pietro da Birago (Italian, active c. 1471–1513)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1930.582。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "41a2c96b027f8f17644f3f7f6e905a8d3d5909c7417f48ebb24886b2b9150b6d"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Ornamental Panel: Triton Ridden by a Child",
+        "creator": "Giovanni Pietro da Birago (Italian, active c. 1471–1513)",
+        "source_url": "https://clevelandart.org/art/1930.582",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Center Table",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Center Table》（c. 1875），创作者：Herter Brothers (American)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1987.53。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "254970b0cee7b80f746a1c7761707aec64818d71e275a8e0979b49e92c2ad8a5"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Center Table",
+        "creator": "Herter Brothers (American)",
+        "source_url": "https://clevelandart.org/art/1987.53",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Poppy Inkwell",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Poppy Inkwell》（c. 1898–1906），创作者：Clara Wolcott Driscoll (American, 1861–1944); Tiffany Glass & Decorating Company (America, New York, 1892–1902); Tiffany Studios (United States, New York, 1902–32)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2018.289。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "0dd9eb4e11b839f3cfce4d13ef6e53a5dce7ea2342e79ab447ff66ed61eb0c21"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Poppy Inkwell",
+        "creator": "Clara Wolcott Driscoll (American, 1861–1944); Tiffany Glass & Decorating Company (America, New York, 1892–1902); Tiffany Studios (United States, New York, 1902–32)",
+        "source_url": "https://clevelandart.org/art/2018.289",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Fragment with palmette arches with Alhambra wall pattern",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Fragment with palmette arches with Alhambra wall pattern》（1300s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1939.35。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "37a2dac566a7f738740e1294e0fb4b79e6d2e118b602239487a9e4d35533d528"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Fragment with palmette arches with Alhambra wall pattern",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1939.35",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Ornament Panel: Triton and Two Infant Satyrs",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Ornament Panel: Triton and Two Infant Satyrs》（c. 1505–15），创作者：Zoan Andrea (Italian); Giovanni Pietro da Birago (Italian)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1934.180。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "7a228bf23f8b8d5ed172f5a9ea96e8bf02b0339ed209f21e662bca07490f4a14"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Ornament Panel: Triton and Two Infant Satyrs",
+        "creator": "Zoan Andrea (Italian); Giovanni Pietro da Birago (Italian)",
+        "source_url": "https://clevelandart.org/art/1934.180",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Pier Table",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Pier Table》（c. 1829–35），创作者：Joseph Meeks and Sons (American)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1981.65。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "f98691a596d71581a3951cb300e3023fb9edda355bea7f945d4d70e1c5eaf31d"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Pier Table",
+        "creator": "Joseph Meeks and Sons (American)",
+        "source_url": "https://clevelandart.org/art/1981.65",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Mosque Lamp",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Mosque Lamp》（late 1800s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1981.10。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "d726f111f6c972b22e11ed0c740222c9736b9b0c43ac70608724190c5c1eb6d5"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Mosque Lamp",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1981.10",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Spread with floral medallion pattern",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Spread with floral medallion pattern》（1700s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1916.1359。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "18c5756ae97ec154d448fc03992817a72c971bde05789e7a37e43d221f9d656b"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Spread with floral medallion pattern",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1916.1359",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Fountain with Two Tritons Blowing Conch Shells",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Fountain with Two Tritons Blowing Conch Shells》（c. 1736），创作者：François Boucher (French, 1703–1770)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1952.529。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "81b8f0a9cec82b9e5c7f3a1ae46d1ef5f89bcab4b2a4bdabbd7eb510e9c7ccb1"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Fountain with Two Tritons Blowing Conch Shells",
+        "creator": "François Boucher (French, 1703–1770)",
+        "source_url": "https://clevelandart.org/art/1952.529",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Card Table",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Card Table》（c. 1820），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1987.52。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "f54ff92c835d4fefedd770164e1df1d3da81d7dcddf1456f75a5bac6939ae5e9"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Card Table",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1987.52",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Covered Box",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Covered Box》（1898–1901），创作者：Louis Comfort Tiffany (American, 1848–1933); Tiffany Glass & Decorating Company (America, New York, 1892–1902)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1970.127。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "3ac0def28525aa3eff46625371d5a4aabe830f4eaa1bba6abd103d3cf344a2e7"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Covered Box",
+        "creator": "Louis Comfort Tiffany (American, 1848–1933); Tiffany Glass & Decorating Company (America, New York, 1892–1902)",
+        "source_url": "https://clevelandart.org/art/1970.127",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Mandaya ikat textile (dagmay)",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Mandaya ikat textile (dagmay)》（c. early 1900s），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1917.748。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "7a635163472b7e315397a5c3710ddaf4e4b2aa6dd0bdc135eac759ff0e155f8a"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Mandaya ikat textile (dagmay)",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/1917.748",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Book of Fountains:  No. 4",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Book of Fountains:  No. 4》（c. 1736），创作者：Gabriel Huquier (French, 1695–1772); François Boucher (French, 1703–1770)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1953.674。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "e2d9d950f29e7f9e2d2b7077f6023f4e13b7c0aeb7ab466c6fa29704e700f5b6"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Book of Fountains:  No. 4",
+        "creator": "Gabriel Huquier (French, 1695–1772); François Boucher (French, 1703–1770)",
+        "source_url": "https://clevelandart.org/art/1953.674",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "家具结构｜Dressing Table Mirror",
+        "description": "仅作家具结构灵感与素材参考，不含可编辑工程。原作《Dressing Table Mirror》（c. 1900–1902），创作者：Tiffany Glass & Decorating Company (America, New York, 1892–1902)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/1977.168。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "82465762044134544da82c836896b8254bef72841afafada31d3e3263ec248f9"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Dressing Table Mirror",
+        "creator": "Tiffany Glass & Decorating Company (America, New York, 1892–1902)",
+        "source_url": "https://clevelandart.org/art/1977.168",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "玻璃造型｜Bowl",
+        "description": "仅作玻璃造型灵感与素材参考，不含可编辑工程。原作《Bowl》（c. 1896），创作者：Tiffany Glass & Decorating Company (America, New York, 1892–1902)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2023.129。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "e6eebcbc497129112743e44977acef34e64227eebec9dceec9cda6e0903abff2"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Bowl",
+        "creator": "Tiffany Glass & Decorating Company (America, New York, 1892–1902)",
+        "source_url": "https://clevelandart.org/art/2023.129",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "纹样与手绘｜Classical Turkish Carpet with the Lotto Pattern",
+        "description": "仅作纹样与手绘灵感与素材参考，不含可编辑工程。原作《Classical Turkish Carpet with the Lotto Pattern》（1600–1650），创作者：未署名（馆藏未列出创作者）。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2015.61。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "5f55164cc395cef82f14781d152d723ab1411d1cae7ae9bd30888d1666d37d6f"
+          }
+        ]
+      },
+      "category": "pattern",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Classical Turkish Carpet with the Lotto Pattern",
+        "creator": "未署名（馆藏未列出创作者）",
+        "source_url": "https://clevelandart.org/art/2015.61",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "铭牌装饰｜Study for a Decoration for the Salle des Fêtes of the Town Hall of Paris's 11th arrondissement",
+        "description": "仅作铭牌装饰灵感与素材参考，不含可编辑工程。原作《Study for a Decoration for the Salle des Fêtes of the Town Hall of Paris's 11th arrondissement》（1897），创作者：Victor Emile Prouvé (French, 1858–1943)。来源：The Cleveland Museum of Art Open Access；许可：CC0 1.0；对象页：https://clevelandart.org/art/2015.453。",
+        "artifacts": [
+          {
+            "kind": "thumbnail",
+            "sha256": "65b9a642de7856289bec5e7aad1bcdafc63c6d32ae816b776d1f1e99ee51455c"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "inspiration",
+      "source_attribution": {
+        "original_title": "Study for a Decoration for the Salle des Fêtes of the Town Hall of Paris's 11th arrondissement",
+        "creator": "Victor Emile Prouvé (French, 1858–1943)",
+        "source_url": "https://clevelandart.org/art/2015.453",
+        "license_id": "CC0-1.0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+      }
+    },
+    {
+      "match": {
+        "title": "单板榫卯桌",
+        "description": "1200 × 700 × 740 mm 名义单板榫卯桌；2440 × 1220 × 18 mm 单张板材切出桌板 1、侧腿板 2、横梁 2。三维部件与二维排版共享稳定 ID，可调整整体参数重新生成。",
+        "artifacts": [
+          {
+            "kind": "project",
+            "sha256": "61794d90b539a6f00b3140b4058facda25020ba3073fe3d5ed096b011f108f0e"
+          },
+          {
+            "kind": "thumbnail",
+            "sha256": "a54041b8d326c11694a439d6670bb3fc2101dd69eb5844e6538a522d4865f78d"
+          }
+        ]
+      },
+      "category": "furniture",
+      "support": "editable"
+    },
+    {
+      "match": {
+        "title": "门牌",
+        "description": "木质门牌 · 2D 可编辑",
+        "artifacts": [
+          {
+            "kind": "project",
+            "sha256": "8a03911129ee2604a12b787d3cd0e61d5641b85551b03b225e4941798ae1a8d7"
+          },
+          {
+            "kind": "thumbnail",
+            "sha256": "44692a25d32263b6ef60b28acf96962913efc52ccb7acd190423c8d95eb9997f"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "editable"
+    },
+    {
+      "match": {
+        "title": "玻璃内雕",
+        "description": "真实点资产，可摆放模型、检查材料留距并预览点序。",
+        "artifacts": [
+          {
+            "kind": "project",
+            "sha256": "b4fce3d273edb677619c7133492483f1997a5cc341debce7788a2cce36026af3"
+          },
+          {
+            "kind": "thumbnail",
+            "sha256": "1db7cab6f7da719c529ba86879d86b173208968dfbac6d0264c4f9787f6eba7a"
+          }
+        ]
+      },
+      "category": "glass",
+      "support": "editable"
+    },
+    {
+      "match": {
+        "title": "工作室铭牌",
+        "description": "黑色铭牌 · 2D 可编辑",
+        "artifacts": [
+          {
+            "kind": "project",
+            "sha256": "bed4d2418ae808d38a99f7cac73124cf15c7b4d344328fc814f73f6cb91b09c6"
+          },
+          {
+            "kind": "thumbnail",
+            "sha256": "3fead89362edf84a93dd6e05a105958dc7d3f6ef830c995fb4e57f6ae8731396"
+          }
+        ]
+      },
+      "category": "nameplate",
+      "support": "editable"
+    }
+  ]
+}

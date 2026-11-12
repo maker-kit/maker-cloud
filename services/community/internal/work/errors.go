@@ -27,4 +27,7 @@ var (
 
 	// ErrInvalidPagination：列表分页参数越界。对外「分页参数非法」。
 	ErrInvalidPagination = errors.New("work: 分页参数非法")
+
+	// ErrInvalidMetadata：分类、用途过滤或来源署名不符合公共契约。
+	ErrInvalidMetadata = errors.New("work: 分类、用途或来源署名非法")
 )

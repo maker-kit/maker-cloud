@@ -23,7 +23,7 @@ go run ./cmd/community-seed
 
 Dry-run performs no network or account operation. It rejects absolute or escaping paths, unsupported MIME types, missing provenance, duplicate slugs/titles/sources, files over 4 MiB, size or SHA-256 mismatches, dimension mismatches, and images that macOS ImageIO cannot fully decode.
 
-To import into the local demo, provide the seed account through environment variables as documented in `deploy/README-demo.md`, replace `COMMUNITY_SEED_DRY_RUN=1` with the live account variables, and keep `COMMUNITY_SEED_CURATED_MANIFEST` set. The importer first converges on exact title, description, and thumbnail digest, so repeat runs do not create duplicates. Inspiration entries use the compatible legacy `work.publish` shape without `client_publish_id`, because the strict Studio shape correctly requires both project and thumbnail artifacts.
+To import into a metadata-capable service, provide the seed account through environment variables as documented in `deploy/README-demo.md`, replace `COMMUNITY_SEED_DRY_RUN=1` with the live account variables, and keep `COMMUNITY_SEED_CURATED_MANIFEST` set. The importer first converges on exact title, description, and thumbnail digest, so repeat runs do not create duplicates. New imports use a deterministic `client_publish_id`, a structured category and source attribution, and the strict thumbnail-only inspiration shape; the server verifies the object before writing the Work. The currently running legacy demo image does not support this new shape and must not be used for another live import until its separately authorized service-only deployment.
 
 Verify that the exact pack is already present without a token or any write:
 

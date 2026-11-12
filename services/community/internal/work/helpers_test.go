@@ -60,6 +60,20 @@ func (m *memRepo) List(_ context.Context, q work.ListQuery) ([]work.WorkSummary,
 		if q.PublisherUserID != nil && w.PublisherUserID != *q.PublisherUserID {
 			continue
 		}
+		category := w.Category
+		if category == "" {
+			category = work.CategoryUncategorized
+		}
+		if q.Category != nil && category != *q.Category {
+			continue
+		}
+		support := w.Support
+		if support == "" {
+			support = work.SupportUnknown
+		}
+		if q.Support != nil && support != *q.Support {
+			continue
+		}
 		all = append(all, w)
 	}
 	// 稳定排序：created_at 降序，work_id 降序 tie-break——与 pgrepo 一致。
@@ -90,7 +104,8 @@ func (m *memRepo) List(_ context.Context, q work.ListQuery) ([]work.WorkSummary,
 		}
 		items = append(items, work.WorkSummary{
 			WorkID: w.WorkID, Title: w.Title, Thumbnail: thumbnail,
-			PublisherUserID: w.PublisherUserID, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+			PublisherUserID: w.PublisherUserID, Category: w.Category, Support: w.Support,
+			CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 		})
 	}
 	return items, nil

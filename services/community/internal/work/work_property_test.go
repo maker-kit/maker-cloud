@@ -361,6 +361,7 @@ func TestStudioPublishIdempotencyAndConflict(t *testing.T) {
 		Title:           " Studio work ",
 		Description:     "snapshot",
 		Artifacts:       studioArtifacts(),
+		Category:        category(work.CategoryFurniture),
 	}
 
 	first, err := k.core.Publish(context.Background(), token, in)
@@ -376,7 +377,7 @@ func TestStudioPublishIdempotencyAndConflict(t *testing.T) {
 		t.Fatalf("idempotent replay = (%q, %q, count=%d)", first.WorkID, second.WorkID, k.repo.count())
 	}
 
-	in.Title = "different"
+	in.Category = category(work.CategoryGlass)
 	if _, err := k.core.Publish(context.Background(), token, in); !errors.Is(err, work.ErrPublishConflict) {
 		t.Fatalf("different payload error = %v, want conflict", err)
 	}
@@ -437,7 +438,10 @@ func TestUpdateRequiresOwnerAndReplacesEditableFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := work.UpdateInput{Title: " Updated ", Description: "new", Artifacts: studioArtifacts()}
+	input := work.UpdateInput{
+		Title: " Updated ", Description: "new", Artifacts: studioArtifacts(),
+		Category: category(work.CategoryFurniture), Attribution: sourceAttribution(),
+	}
 	if _, err := k.core.Update(context.Background(), otherToken, published.WorkID, input); !errors.Is(err, work.ErrForbidden) {
 		t.Fatalf("foreign update error = %v", err)
 	}
@@ -450,7 +454,8 @@ func TestUpdateRequiresOwnerAndReplacesEditableFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if result.WorkID != published.WorkID || detail.Title != "Updated" || detail.Description != "new" ||
-		len(detail.Artifacts) != 2 || !detail.UpdatedAt.After(detail.CreatedAt) {
+		len(detail.Artifacts) != 2 || detail.Category != work.CategoryFurniture || detail.Support != work.SupportEditable ||
+		detail.Attribution == nil || !detail.UpdatedAt.After(detail.CreatedAt) {
 		t.Fatalf("updated work = %+v result=%+v", detail, result)
 	}
 }
@@ -484,6 +489,135 @@ func TestUpdateAssetFailureKeepsExistingWork(t *testing.T) {
 
 func oneLegacyArtifact() []work.ArtifactRef {
 	return []work.ArtifactRef{{URL: "https://legacy.example/project.cavo", Kind: "project"}}
+}
+
+func inspirationArtifact() []work.ArtifactRef {
+	size := int64(512)
+	return []work.ArtifactRef{{
+		URL:  "cavo-object:owners/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/33333333333333333333333333333333",
+		Kind: "thumbnail", MimeType: "image/jpeg",
+		SHA256: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", SizeBytes: &size,
+	}}
+}
+
+func sourceAttribution() *work.SourceAttribution {
+	return &work.SourceAttribution{
+		OriginalTitle: "Museum object", Creator: "Original maker",
+		SourceURL: "https://museum.example/object", LicenseID: "CC0-1.0",
+		LicenseURL: "https://creativecommons.org/publicdomain/zero/1.0/",
+	}
+}
+
+func category(value work.Category) *work.Category { return &value }
+
+func support(value work.Support) *work.Support { return &value }
+
+func TestStructuredMetadataDerivesSupportAndPreservesLegacy(t *testing.T) {
+	k := setupRapidKit(t)
+	token := k.signer.signFor("u-metadata")
+	editableID := "02c74cf8-4772-42c2-b5d8-f1be610625d4"
+	editable, err := k.core.Publish(context.Background(), token, work.PublishInput{
+		ClientPublishID: &editableID, Title: "Table", Artifacts: studioArtifacts(),
+		Category: category(work.CategoryFurniture),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	editableDetail, err := k.core.Get(context.Background(), editable.WorkID)
+	if err != nil || editableDetail.Category != work.CategoryFurniture || editableDetail.Support != work.SupportEditable {
+		t.Fatalf("editable metadata = %+v err=%v", editableDetail, err)
+	}
+
+	inspirationID := "d5c56b3c-3f70-4f4c-a375-7f9e67f86f17"
+	inspiration, err := k.core.Publish(context.Background(), token, work.PublishInput{
+		ClientPublishID: &inspirationID, Title: "Glass study", Artifacts: inspirationArtifact(),
+		Category: category(work.CategoryGlass), Attribution: sourceAttribution(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inspirationDetail, err := k.core.Get(context.Background(), inspiration.WorkID)
+	if err != nil || inspirationDetail.Category != work.CategoryGlass || inspirationDetail.Support != work.SupportInspiration ||
+		inspirationDetail.Attribution == nil || inspirationDetail.Attribution.Creator != "Original maker" {
+		t.Fatalf("inspiration metadata = %+v err=%v", inspirationDetail, err)
+	}
+
+	invalidID := "84ec4297-1b52-4d21-8bfe-82ccf6c1b095"
+	_, err = k.core.Publish(context.Background(), token, work.PublishInput{
+		ClientPublishID: &invalidID, Title: "Unattributed image", Artifacts: inspirationArtifact(),
+		Category: category(work.CategoryGlass),
+	})
+	if !errors.Is(err, work.ErrInvalidMetadata) {
+		t.Fatalf("unattributed inspiration error = %v", err)
+	}
+
+	legacy, err := k.core.Publish(context.Background(), token, work.PublishInput{
+		Title: "legacy", Artifacts: oneLegacyArtifact(), Category: category(work.CategoryNameplate),
+		Attribution: sourceAttribution(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyDetail, err := k.core.Get(context.Background(), legacy.WorkID)
+	if err != nil || legacyDetail.Category != work.CategoryUncategorized || legacyDetail.Support != work.SupportUnknown ||
+		legacyDetail.Attribution != nil {
+		t.Fatalf("legacy metadata = %+v err=%v", legacyDetail, err)
+	}
+}
+
+func TestListMetadataFiltersAndMineUseJWTSubject(t *testing.T) {
+	k := setupRapidKit(t)
+	tokenA := k.signer.signFor("u-a")
+	tokenB := k.signer.signFor("u-b")
+	publish := func(token, id, title string, categoryValue work.Category, artifacts []work.ArtifactRef, attribution *work.SourceAttribution) {
+		t.Helper()
+		_, err := k.core.Publish(context.Background(), token, work.PublishInput{
+			ClientPublishID: &id, Title: title, Category: category(categoryValue),
+			Artifacts: artifacts, Attribution: attribution,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish(tokenA, "34058f3d-177c-4c67-bf62-0ff39ae0f208", "A furniture", work.CategoryFurniture, studioArtifacts(), nil)
+	publish(tokenA, "dcf76aa8-56db-450a-aa32-bfd61a4e927c", "A glass", work.CategoryGlass, inspirationArtifact(), sourceAttribution())
+	publish(tokenB, "9ea4388a-82b8-43aa-a766-db60c29a5ae5", "B glass", work.CategoryGlass, studioArtifacts(), nil)
+	if _, err := k.core.Publish(context.Background(), tokenB, work.PublishInput{Title: "legacy", Artifacts: oneLegacyArtifact()}); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := k.core.List(context.Background(), work.ListQuery{
+		Mine: true, Token: tokenA, Category: category(work.CategoryGlass), Support: support(work.SupportInspiration), Limit: 10,
+	})
+	if err != nil || len(result.Items) != 1 || result.Items[0].Title != "A glass" || result.Items[0].PublisherUserID != "u-a" {
+		t.Fatalf("mine result = %+v err=%v", result, err)
+	}
+
+	glass, err := k.core.List(context.Background(), work.ListQuery{Category: category(work.CategoryGlass), Limit: 1, Offset: 1})
+	if err != nil || len(glass.Items) != 1 || glass.Items[0].Category != work.CategoryGlass {
+		t.Fatalf("filtered pagination = %+v err=%v", glass, err)
+	}
+	legacy, err := k.core.List(context.Background(), work.ListQuery{
+		Category: category(work.CategoryUncategorized), Support: support(work.SupportUnknown), Limit: 10,
+	})
+	if err != nil || len(legacy.Items) != 1 || legacy.Items[0].Title != "legacy" {
+		t.Fatalf("legacy filter = %+v err=%v", legacy, err)
+	}
+
+	uid := "u-a"
+	_, err = k.core.List(context.Background(), work.ListQuery{Mine: true, Token: tokenA, PublisherUserID: &uid, Limit: 10})
+	if !errors.Is(err, work.ErrInvalidMetadata) {
+		t.Fatalf("mine plus publisher error = %v", err)
+	}
+	_, err = k.core.List(context.Background(), work.ListQuery{Mine: true, Token: "invalid", Limit: 10})
+	if !errors.Is(err, work.ErrInvalidToken) {
+		t.Fatalf("invalid mine token error = %v", err)
+	}
+	badCategory := work.Category("glass-photo")
+	_, err = k.core.List(context.Background(), work.ListQuery{Category: &badCategory, Limit: 10})
+	if !errors.Is(err, work.ErrInvalidMetadata) {
+		t.Fatalf("invalid category error = %v", err)
+	}
 }
 
 func setupRapidKit(t *testing.T) kit {

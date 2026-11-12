@@ -11,6 +11,18 @@ dev compose 同时启动独立的 user PostgreSQL/user MCP 与 community Postgre
 本 compose 通过 `USER_ADMIN_LIST_ENABLED=true` 显式开启，并仅把 `8081` 映射到宿主
 `127.0.0.1`；IoT 管理页同理由 `IOT_ADMIN_ENABLED=true` 显式开启。
 
+Qt Desktop 不为社区或对象 HTTP 端点提供默认值。启动 Desktop 的同一进程必须显式设置：
+
+```sh
+export CAVO_COMMUNITY_MCP_URL=http://127.0.0.1:8082
+export CAVO_IOT_HTTP_URL=http://127.0.0.1:8080
+export CAVO_IOT_OWNER_ID=demo-owner
+```
+
+公开 `work.list/get` 不需要 `CAVO_COMMUNITY_ACCESS_TOKEN`；发布、更新、删除及 `mine=true` 查询才需要
+真实 user JWT。`demo-owner` 只用于本机对象 ticket，不是社区账号身份。缺少前两个 URL 时 Desktop 会保持
+`unconfigured`，即使两个 cloud 服务都健康也不会加载作品或封面。
+
 ## 本机联调
 
 前置：`docker`、`docker-compose`、`curl`、`openssl`。本项目使用独立的
@@ -175,8 +187,10 @@ COMMUNITY_SEED_USER_PASSWORD='<temporary password>' \
 go run ./cmd/community-seed
 ```
 
-重复运行会按标题、描述和缩略图摘要收敛，不重复创建条目。精选灵感使用兼容的旧发布形状，不传
-`client_publish_id`：严格 Studio 发布契约仍只接受真实的 `project + thumbnail`，不会把图片冒充工程。
+重复运行会按标题、描述和缩略图摘要收敛，不重复创建条目。metadata-capable 服务上的新导入使用确定性
+`client_publish_id`、结构化分类与来源署名，并以严格 thumbnail-only inspiration 形状发布；服务端仍会
+读取对象并核对 MIME、大小和 SHA-256，不会把图片冒充工程。当前运行的旧镜像不支持该新形状，未获
+单服务部署许可前不得再次执行 live import；已有 40 条作品不需要重灌。
 
 无需账号、只读确认 manifest 中每条都已经存在：
 
@@ -191,3 +205,20 @@ go run ./cmd/community-seed
 ```sh
 COMMUNITY_SEED_AUDIT_ONLY=1 go run ./cmd/community-seed
 ```
+
+### 分类元数据迁移与精确回填
+
+`0004_work_metadata.sql` 只增加 nullable 分类、用途与来源署名列及索引。迁移后的旧行读取为
+`uncategorized + unknown`。`services/community/seed/metadata-backfill-v1.json` 含 37 条经 review 的精确
+映射；每条同时匹配标题、描述和完整 artifact kind/SHA-256 集合，不按标题前缀猜测。
+
+回填工具默认开启 serializable 事务并回滚，只报告匹配计划；不会自动执行 schema migration：
+
+```sh
+COMMUNITY_METADATA_BACKFILL_DATABASE_URL='<isolated-or-approved-database-url>' \
+COMMUNITY_METADATA_BACKFILL_PLAN=seed/metadata-backfill-v1.json \
+go run ./cmd/community-metadata-backfill
+```
+
+只有经过独立部署授权后才可追加 `COMMUNITY_METADATA_BACKFILL_APPLY=1` 提交。任一条匹配为 0/多行、
+已存在元数据冲突或同一 Work 被重复命中时，整个事务失败；不会改发布者、artifact 或 legacy 未匹配行。

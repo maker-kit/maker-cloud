@@ -5,6 +5,33 @@ package work
 
 import "time"
 
+type Category string
+
+const (
+	CategoryNameplate     Category = "nameplate"
+	CategoryPattern       Category = "pattern"
+	CategoryGlass         Category = "glass"
+	CategoryFurniture     Category = "furniture"
+	CategoryUncategorized Category = "uncategorized"
+)
+
+type Support string
+
+const (
+	SupportEditable    Support = "editable"
+	SupportInspiration Support = "inspiration"
+	SupportUnknown     Support = "unknown"
+)
+
+// SourceAttribution records original authorship separately from the Work publisher identity.
+type SourceAttribution struct {
+	OriginalTitle string `json:"original_title"`
+	Creator       string `json:"creator"`
+	SourceURL     string `json:"source_url"`
+	LicenseID     string `json:"license_id"`
+	LicenseURL    string `json:"license_url"`
+}
+
 // ArtifactRef 是产物引用：URL + 必要元信息，不含二进制本体（community 是作品社区不是对象存储）。
 type ArtifactRef struct {
 	URL           string `json:"url"`
@@ -21,6 +48,8 @@ type PublishInput struct {
 	Title           string
 	Description     string
 	Artifacts       []ArtifactRef
+	Category        *Category
+	Attribution     *SourceAttribution
 }
 
 type PublishResult struct {
@@ -32,6 +61,8 @@ type UpdateInput struct {
 	Title       string
 	Description string
 	Artifacts   []ArtifactRef
+	Category    *Category
+	Attribution *SourceAttribution
 }
 
 type UpdateResult struct {
@@ -39,9 +70,13 @@ type UpdateResult struct {
 	UpdatedAt time.Time
 }
 
-// ListQuery 是列表检索入参：简单过滤 + 分页。无全文搜索。
+// ListQuery 是列表检索入参：发布者/分类/用途过滤 + 分页。无全文搜索。
 type ListQuery struct {
 	PublisherUserID *string // nil 表示不按发布者过滤
+	Mine            bool
+	Token           string
+	Category        *Category
+	Support         *Support
 	Limit           int
 	Offset          int
 }
@@ -56,6 +91,8 @@ type WorkSummary struct {
 	Title           string
 	Thumbnail       *ArtifactRef
 	PublisherUserID string
+	Category        Category
+	Support         Support
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -67,6 +104,9 @@ type WorkDetail struct {
 	Description     string
 	Artifacts       []ArtifactRef
 	PublisherUserID string
+	Category        Category
+	Support         Support
+	Attribution     *SourceAttribution
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -80,6 +120,9 @@ type WorkRecord struct {
 	PublisherUserID string
 	ClientPublishID *string
 	RequestHash     *string
+	Category        Category
+	Support         Support
+	Attribution     *SourceAttribution
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }

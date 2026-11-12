@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -16,9 +17,9 @@ import (
 type Work interface {
 	// Publish 入参含 raw JWT。核内先本地验签取发布者 user_id，再校验字段、签发 work_id、落库。
 	Publish(ctx context.Context, token string, in PublishInput) (PublishResult, error)
-	// Update 仅允许发布者完整替换标题、描述与 Studio 产物集合。
+	// Update 仅允许发布者完整替换标题、描述、结构化元数据与产物集合。
 	Update(ctx context.Context, token, workID string, in UpdateInput) (UpdateResult, error)
-	// List 不需身份，按过滤与分页返回摘要列表。
+	// List 公开过滤不需身份；mine 查询在核内验 JWT sub 后返回摘要列表。
 	List(ctx context.Context, q ListQuery) (ListResult, error)
 	// Get 按 work_id 返回详情，不需身份。
 	Get(ctx context.Context, workID string) (WorkDetail, error)
@@ -52,10 +53,15 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 	}
 
 	var requestHash *string
+	var support Support
 	if in.ClientPublishID != nil {
 		clientID := strings.TrimSpace(*in.ClientPublishID)
-		if _, err := uuid.Parse(clientID); err != nil || !validStudioArtifacts(in.Artifacts) {
+		if _, err := uuid.Parse(clientID); err != nil {
 			return PublishResult{}, ErrInvalidStudioPublish
+		}
+		support, err = strictSupport(in.Artifacts, in.Category, in.Attribution)
+		if err != nil {
+			return PublishResult{}, err
 		}
 		if err := c.inspectAssets(ctx, in.Artifacts); err != nil {
 			return PublishResult{}, err
@@ -64,6 +70,10 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		in.Title = strings.TrimSpace(in.Title)
 		hash := normalizedRequestHash(in)
 		requestHash = &hash
+	} else {
+		// Legacy callers remain readable but cannot assert unverified classification or authorship metadata.
+		in.Category = nil
+		in.Attribution = nil
 	}
 
 	createdAt := c.clk.Now()
@@ -75,6 +85,9 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		PublisherUserID: claims.UserID, // 发布者取自 JWT，写定不可变
 		ClientPublishID: in.ClientPublishID,
 		RequestHash:     requestHash,
+		Category:        categoryValue(in.Category),
+		Support:         support,
+		Attribution:     cloneAttribution(in.Attribution),
 		CreatedAt:       createdAt,
 		UpdatedAt:       createdAt,
 	}
@@ -105,8 +118,20 @@ func (c *core) Update(ctx context.Context, token, workID string, in UpdateInput)
 		return UpdateResult{}, ErrForbidden
 	}
 	in.Title = strings.TrimSpace(in.Title)
-	if in.Title == "" || !validStudioArtifacts(in.Artifacts) {
+	if in.Title == "" {
 		return UpdateResult{}, ErrInvalidStudioPublish
+	}
+	category := rec.Category
+	if in.Category != nil {
+		category = *in.Category
+	}
+	attribution := rec.Attribution
+	if in.Attribution != nil {
+		attribution = cloneAttribution(in.Attribution)
+	}
+	support, err := strictSupport(in.Artifacts, categoryPointer(category), attribution)
+	if err != nil {
+		return UpdateResult{}, err
 	}
 	if err := c.inspectAssets(ctx, in.Artifacts); err != nil {
 		return UpdateResult{}, err
@@ -114,6 +139,9 @@ func (c *core) Update(ctx context.Context, token, workID string, in UpdateInput)
 	rec.Title = in.Title
 	rec.Description = in.Description
 	rec.Artifacts = in.Artifacts
+	rec.Category = category
+	rec.Support = support
+	rec.Attribution = attribution
 	rec.UpdatedAt = c.clk.Now()
 	if err := c.repo.Update(ctx, rec); err != nil {
 		return UpdateResult{}, err
@@ -165,27 +193,122 @@ func validStudioArtifacts(artifacts []ArtifactRef) bool {
 	return seen["project"] && seen["thumbnail"]
 }
 
+func validInspirationArtifacts(artifacts []ArtifactRef) bool {
+	if len(artifacts) != 1 {
+		return false
+	}
+	artifact := artifacts[0]
+	return artifact.Kind == "thumbnail" && studioObjectRef.MatchString(artifact.URL) &&
+		studioDigest.MatchString(artifact.SHA256) && artifact.SizeBytes != nil && *artifact.SizeBytes > 0 &&
+		(artifact.MimeType == "image/png" || artifact.MimeType == "image/jpeg") && artifact.FormatVersion == nil
+}
+
+func strictSupport(artifacts []ArtifactRef, category *Category, attribution *SourceAttribution) (Support, error) {
+	if category != nil && !validWriteCategory(*category) {
+		return "", ErrInvalidMetadata
+	}
+	if attribution != nil && !validAttribution(*attribution) {
+		return "", ErrInvalidMetadata
+	}
+	if validStudioArtifacts(artifacts) {
+		return SupportEditable, nil
+	}
+	if !validInspirationArtifacts(artifacts) {
+		return "", ErrInvalidStudioPublish
+	}
+	if category == nil || attribution == nil {
+		return "", ErrInvalidMetadata
+	}
+	return SupportInspiration, nil
+}
+
+func validWriteCategory(category Category) bool {
+	switch category {
+	case CategoryNameplate, CategoryPattern, CategoryGlass, CategoryFurniture:
+		return true
+	default:
+		return false
+	}
+}
+
+func validCategoryFilter(category Category) bool {
+	return validWriteCategory(category) || category == CategoryUncategorized
+}
+
+func validSupportFilter(support Support) bool {
+	switch support {
+	case SupportEditable, SupportInspiration, SupportUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func validAttribution(attribution SourceAttribution) bool {
+	values := []string{attribution.OriginalTitle, attribution.Creator, attribution.SourceURL, attribution.LicenseID, attribution.LicenseURL}
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			return false
+		}
+	}
+	return validHTTPSURL(attribution.SourceURL) && validHTTPSURL(attribution.LicenseURL)
+}
+
+func validHTTPSURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
+}
+
 func normalizedRequestHash(in PublishInput) string {
 	artifacts := append([]ArtifactRef(nil), in.Artifacts...)
 	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].Kind < artifacts[j].Kind })
 	payload := struct {
-		Title       string        `json:"title"`
-		Description string        `json:"description"`
-		Artifacts   []ArtifactRef `json:"artifacts"`
-	}{Title: in.Title, Description: in.Description, Artifacts: artifacts}
+		Title       string             `json:"title"`
+		Description string             `json:"description"`
+		Artifacts   []ArtifactRef      `json:"artifacts"`
+		Category    *Category          `json:"category,omitempty"`
+		Attribution *SourceAttribution `json:"source_attribution,omitempty"`
+	}{Title: in.Title, Description: in.Description, Artifacts: artifacts, Category: in.Category, Attribution: in.Attribution}
 	raw, _ := json.Marshal(payload)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
-// List 检索：校验分页合法 → 查库。不需身份。
+// List 检索：先解析 mine 身份与过滤条件，再由 Repository 在分页前过滤。
 func (c *core) List(ctx context.Context, q ListQuery) (ListResult, error) {
 	if q.Limit <= 0 || q.Limit > ListLimitMax || q.Offset < 0 {
 		return ListResult{}, ErrInvalidPagination
 	}
+	if q.Mine {
+		if q.PublisherUserID != nil || strings.TrimSpace(q.Token) == "" {
+			return ListResult{}, ErrInvalidMetadata
+		}
+		claims, err := c.verifier.Verify(q.Token)
+		if err != nil {
+			return ListResult{}, ErrInvalidToken
+		}
+		q.PublisherUserID = &claims.UserID
+	} else if q.Token != "" {
+		return ListResult{}, ErrInvalidMetadata
+	}
+	if q.PublisherUserID != nil && strings.TrimSpace(*q.PublisherUserID) == "" {
+		return ListResult{}, ErrInvalidMetadata
+	}
+	if q.Category != nil && !validCategoryFilter(*q.Category) {
+		return ListResult{}, ErrInvalidMetadata
+	}
+	if q.Support != nil && !validSupportFilter(*q.Support) {
+		return ListResult{}, ErrInvalidMetadata
+	}
+	q.Mine = false
+	q.Token = ""
 	items, err := c.repo.List(ctx, q)
 	if err != nil {
 		return ListResult{}, err
+	}
+	for index := range items {
+		items[index].Category = publicCategory(items[index].Category)
+		items[index].Support = publicSupport(items[index].Support)
 	}
 	return ListResult{Items: items}, nil
 }
@@ -202,9 +325,49 @@ func (c *core) Get(ctx context.Context, workID string) (WorkDetail, error) {
 		Description:     rec.Description,
 		Artifacts:       rec.Artifacts,
 		PublisherUserID: rec.PublisherUserID,
+		Category:        publicCategory(rec.Category),
+		Support:         publicSupport(rec.Support),
+		Attribution:     cloneAttribution(rec.Attribution),
 		CreatedAt:       rec.CreatedAt,
 		UpdatedAt:       rec.UpdatedAt,
 	}, nil
+}
+
+func publicCategory(category Category) Category {
+	if category == "" {
+		return CategoryUncategorized
+	}
+	return category
+}
+
+func publicSupport(support Support) Support {
+	if support == "" {
+		return SupportUnknown
+	}
+	return support
+}
+
+func categoryValue(category *Category) Category {
+	if category == nil {
+		return ""
+	}
+	return *category
+}
+
+func categoryPointer(category Category) *Category {
+	if category == "" {
+		return nil
+	}
+	copy := category
+	return &copy
+}
+
+func cloneAttribution(attribution *SourceAttribution) *SourceAttribution {
+	if attribution == nil {
+		return nil
+	}
+	copy := *attribution
+	return &copy
 }
 
 // Delete 删除——重点：归属校验前置、路径唯一。

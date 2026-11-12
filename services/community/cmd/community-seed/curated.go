@@ -139,6 +139,9 @@ func validateCuratedItem(item curatedItem) error {
 	if item.Support != "inspiration" || item.MediaKind != "image" {
 		return errors.New("curated item must be an inspiration image")
 	}
+	if _, err := curatedPublicCategory(item.Category); err != nil {
+		return err
+	}
 	if item.MimeType != "image/jpeg" && item.MimeType != "image/png" {
 		return errors.New("unsupported asset MIME")
 	}
@@ -149,6 +152,17 @@ func validateCuratedItem(item curatedItem) error {
 		return errors.New("source and license URLs must use HTTPS")
 	}
 	return nil
+}
+
+func curatedPublicCategory(value string) (string, error) {
+	switch value {
+	case "ornament":
+		return "nameplate", nil
+	case "pattern", "glass", "furniture":
+		return value, nil
+	default:
+		return "", errors.New("unsupported curated category")
+	}
 }
 
 func resolveCuratedAsset(base, relative string) (string, error) {

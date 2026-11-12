@@ -186,15 +186,24 @@ func (c *seedClient) publish(ctx context.Context, example preparedExample) (stri
 }
 
 func (c *seedClient) publishCurated(ctx context.Context, item preparedCurated) (string, error) {
+	category, err := curatedPublicCategory(item.Category)
+	if err != nil {
+		return "", err
+	}
 	thumbnail, err := c.upload(ctx, item.MimeType, item.body)
 	if err != nil {
 		return "", err
 	}
-	// Inspiration entries intentionally omit project and therefore use the compatible legacy publish shape.
+	clientID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("cavo-community-curated:"+item.Slug+":"+item.SHA256)).String()
 	result, err := c.session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "work.publish",
 		Arguments: map[string]any{
-			"token": c.token, "title": item.Title, "description": item.Description,
+			"token": c.token, "client_publish_id": clientID,
+			"title": item.Title, "description": item.Description, "category": category,
+			"source_attribution": map[string]any{
+				"original_title": item.OriginalTitle, "creator": item.Creator, "source_url": item.SourceURL,
+				"license_id": item.LicenseID, "license_url": item.LicenseURL,
+			},
 			"artifacts": []map[string]any{{
 				"url": "cavo-object:" + thumbnail, "kind": "thumbnail", "mime_type": item.MimeType,
 				"sha256": item.SHA256, "size_bytes": len(item.body),
