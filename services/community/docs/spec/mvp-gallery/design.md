@@ -70,15 +70,16 @@ graph TD
 
 ### 层一：MCP_Facade（壳）
 
-职责：起 streamable HTTP MCP server；注册 4 个 tool；把每个 tool 调用的入参解成核的请求结构，调核，把核的返回/错误翻译回 MCP 结果。**不做任何作品业务判定**（判定全在核，包括验签、归属校验、字段校验）。
+职责：起 streamable HTTP MCP server；注册 5 个 `work.*` tool；把每个 tool 调用的入参解成核的请求结构，调核，把核的返回/错误翻译回 MCP 结果。**不做任何作品业务判定**（判定全在核，包括验签、归属校验、字段校验）。
 
-对外 4 个 MCP tool（对应 4 项对外能力）：
+对外 5 个 MCP tool：
 
 | tool name | 对应能力 | 委派到 Core |
 |---|---|---|
 | `work.publish` | 发布作品（Req 3） | `Publish` |
 | `work.list` | 检索作品列表（Req 4） | `List` |
 | `work.get` | 查看作品详情（Req 5） | `Get` |
+| `work.update` | 发布者完整替换可编辑字段与产物（Studio 增量） | `Update` |
 | `work.delete` | 删除自己的作品（Req 6） | `Delete` |
 
 门面接口（Go）：
@@ -104,7 +105,8 @@ func (s *MCPServer) Serve(ctx context.Context, cfg TransportConfig) error
 
 ### 层二：Work_Core（核）
 
-职责：承载全部作品业务。这是「核重」所在。核只依赖两个下层抽象：`Repository`、`TokenVerifier`。
+职责：承载全部作品业务。这是「核重」所在。核只依赖三个下层抽象：`Repository`、`TokenVerifier`、
+`AssetInspector`；严格 Studio 发布/更新通过最后一个抽象核对真实对象字节。
 
 ```go
 // internal/work
@@ -118,6 +120,8 @@ type Work interface {
     List(ctx context.Context, q ListQuery) (ListResult, error)
     // Get 按 work_id 返回详情，不需身份。
     Get(ctx context.Context, workID string) (WorkDetail, error)
+    // Update 只允许发布者完整替换标题、描述与产物集合。
+    Update(ctx context.Context, token, workID string, in UpdateInput) (UpdateResult, error)
     // Delete 入参含 raw JWT 与 work_id。核内先验签取操作者 user_id，查归属，比对后删或拒。
     Delete(ctx context.Context, token string, workID string) error
 }
@@ -170,7 +174,7 @@ type ArtifactRef struct {
 }
 ```
 
-核依赖的两个替换点接口：
+核依赖的替换点接口：
 
 ```go
 // 持久化抽象（依赖倒置核心，Req 7.1）
@@ -181,6 +185,8 @@ type Repository interface {
     List(ctx context.Context, q ListQuery) ([]WorkSummary, error)
     // FindByID 返回一件 Work 全量；不存在返回 ErrWorkNotFound。
     FindByID(ctx context.Context, workID string) (WorkRecord, error)
+    // Update 完整替换可编辑字段；归属判定已由核完成。
+    Update(ctx context.Context, work WorkRecord) error
     // Delete 删除指定 work_id 的 Work；不存在返回 ErrWorkNotFound。
     // Delete 只按 work_id 删，归属判定在核完成后才调用——Repository 不承载归属逻辑。
     Delete(ctx context.Context, workID string) error
@@ -192,6 +198,10 @@ type TokenVerifier interface {
     // 通过则返回 Claims（含 user_id）；失败/过期/格式非法返回 ErrInvalidToken。
     // 全程不回调 user（Req 2.2）。
     Verify(token string) (Claims, error)
+}
+
+type AssetInspector interface {
+    Inspect(ctx context.Context, artifact ArtifactRef) error
 }
 
 // Claims 是从 JWT 取出的操作者身份。community 只读不造。
@@ -266,7 +276,8 @@ CREATE TABLE works (
     title            TEXT        NOT NULL,                 -- 作品标题，必填（Req 3.4）
     description      TEXT        NOT NULL DEFAULT '',      -- 作品描述，可空
     artifacts        JSONB       NOT NULL,                 -- 产物引用数组：[{url, kind, mime_type}]，只存引用不存二进制（Req 3.3）
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- 列表按发布者过滤 + 按发布时间分页是 MVP 唯一检索形态，为其建索引。
@@ -437,7 +448,7 @@ PBT 适用性判断：Work_Core 是近乎纯的业务逻辑（发布往返、归
 
 覆盖结构与具体场景（不转属性的部分）：
 
-- tool 注册表恰含 `work.publish` / `work.list` / `work.get` / `work.delete` 四个约定 tool（Req 1.2）。
+- tool 注册表恰含 `work.publish` / `work.list` / `work.get` / `work.update` / `work.delete` 五个约定 tool。
 - 静态依赖检查：`internal/facade` 无业务判定（Req 1.4）；`internal/work` 不 import MCP/传输包、不 import pgx（Req 1.5 / 7.1）；核无 user_id 生成逻辑、`TokenVerifier` 无 `Sign`（Req 2.5）。
 - `ArtifactRef` 与 `artifacts` 列只含 URL 与引用元信息、无二进制字段（Req 3.3）。
 - `ListQuery` 无全文搜索参数（Req 4.5）。
@@ -461,14 +472,15 @@ PBT 适用性判断：Work_Core 是近乎纯的业务逻辑（发布往返、归
 ```
 services/community/
 ├── cmd/
-│   └── community-service/
-│       └── main.go              # 唯一组装点：装配 Config→pgxpool→PgRepo + EdDSAVerifier(公钥来自环境变量)→Core→MCPServer，起 Serve
+│   ├── community-service/       # 服务组装点
+│   └── community-seed/          # 从配置的 example/proj 经真实 ticket 幂等导入
 ├── internal/
-│   ├── facade/                  # 壳：streamable HTTP MCP server + 4 个 tool handler
+│   ├── asset/                   # 复用现有 file ticket 的对象字节检查适配器
+│   ├── facade/                  # 壳：streamable HTTP MCP server + 5 个 work.* handler
 │   │   ├── server.go            # MCPServer, NewMCPServer, Serve
-│   │   └── tools.go             # 4 个 tool 的解参/委派/译结果（无业务判定）
+│   │   └── tools.go             # work.* tool 的解参/委派/译结果（无业务判定）
 │   ├── work/                    # 核：Work 领域核（核重所在）
-│   │   ├── work.go              # Work 接口 + 实现（Publish/List/Get/Delete）
+│   │   ├── work.go              # Work 接口 + 实现（Publish/List/Get/Update/Delete）
 │   │   ├── model.go             # WorkRecord/WorkDetail/WorkSummary/PublishInput/ListQuery/ArtifactRef/Claims 结构
 │   │   ├── errors.go            # ErrInvalidToken/ErrFieldMissing/ErrForbidden/ErrWorkNotFound/ErrInvalidPagination
 │   │   ├── repository.go        # Repository 接口（持久化抽象）

@@ -90,7 +90,7 @@ func (m *memRepo) List(_ context.Context, q work.ListQuery) ([]work.WorkSummary,
 		}
 		items = append(items, work.WorkSummary{
 			WorkID: w.WorkID, Title: w.Title, Thumbnail: thumbnail,
-			PublisherUserID: w.PublisherUserID, CreatedAt: w.CreatedAt,
+			PublisherUserID: w.PublisherUserID, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 		})
 	}
 	return items, nil
@@ -106,6 +106,16 @@ func (m *memRepo) FindByID(_ context.Context, workID string) (work.WorkRecord, e
 	return w, nil
 }
 
+func (m *memRepo) Update(_ context.Context, w work.WorkRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.works[w.WorkID]; !ok {
+		return work.ErrWorkNotFound
+	}
+	m.works[w.WorkID] = w
+	return nil
+}
+
 func (m *memRepo) Delete(_ context.Context, workID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -114,6 +124,16 @@ func (m *memRepo) Delete(_ context.Context, workID string) error {
 	}
 	delete(m.works, workID)
 	return nil
+}
+
+type acceptingInspector struct{}
+
+func (acceptingInspector) Inspect(context.Context, work.ArtifactRef) error { return nil }
+
+type failingInspector struct{}
+
+func (failingInspector) Inspect(context.Context, work.ArtifactRef) error {
+	return work.ErrAssetUnavailable
 }
 
 func (m *memRepo) count() int {

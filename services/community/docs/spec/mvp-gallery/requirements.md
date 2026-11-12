@@ -1,5 +1,8 @@
 # Requirements Document
 
+> 本文件记录最初四能力基线；Studio 的 `work.update`、严格对象检查与范例导入增量以
+> `docs/spec/studio-community-mvp/README.md` 为现行契约。
+
 ## Introduction
 
 community 是 maker-cloud 三服务（user / community / collab）中的作品社区：对外负责案例库 / 作品分享。三服务各自独立、暂不互相依赖，只共享 user 签发的 user_id 与 JWT 验签契约，不共享数据库。community 的领域核是 Work（作品）。

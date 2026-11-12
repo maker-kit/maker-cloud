@@ -18,6 +18,10 @@ var schemaStatements = []string{
 	)`,
 	`ALTER TABLE works ADD COLUMN IF NOT EXISTS client_publish_id UUID`,
 	`ALTER TABLE works ADD COLUMN IF NOT EXISTS request_hash TEXT`,
+	`ALTER TABLE works ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`,
+	`UPDATE works SET updated_at = created_at WHERE updated_at IS NULL`,
+	`ALTER TABLE works ALTER COLUMN updated_at SET DEFAULT now()`,
+	`ALTER TABLE works ALTER COLUMN updated_at SET NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS idx_works_publisher ON works (publisher_user_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_works_created_at ON works (created_at DESC)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_works_publisher_client_publish

@@ -32,11 +32,11 @@ func (r *PgWorkRepository) Create(ctx context.Context, w work.WorkRecord) error 
 	const q = `
 		INSERT INTO works (
 			work_id, publisher_user_id, title, description, artifacts,
-			client_publish_id, request_hash, created_at
+			client_publish_id, request_hash, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 	_, err = r.pool.Exec(ctx, q, w.WorkID, w.PublisherUserID, w.Title, w.Description, artifacts,
-		w.ClientPublishID, w.RequestHash, w.CreatedAt)
+		w.ClientPublishID, w.RequestHash, w.CreatedAt, w.UpdatedAt)
 	return err
 }
 
@@ -48,14 +48,14 @@ func (r *PgWorkRepository) CreateIdempotent(ctx context.Context, w work.WorkReco
 	const insert = `
 		INSERT INTO works (
 			work_id, publisher_user_id, title, description, artifacts,
-			client_publish_id, request_hash, created_at
+			client_publish_id, request_hash, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (publisher_user_id, client_publish_id)
 			WHERE client_publish_id IS NOT NULL
 		DO NOTHING`
 	tag, err := r.pool.Exec(ctx, insert, w.WorkID, w.PublisherUserID, w.Title, w.Description, artifacts,
-		w.ClientPublishID, w.RequestHash, w.CreatedAt)
+		w.ClientPublishID, w.RequestHash, w.CreatedAt, w.UpdatedAt)
 	if err != nil {
 		return "", err
 	}
@@ -79,7 +79,7 @@ func (r *PgWorkRepository) CreateIdempotent(ctx context.Context, w work.WorkReco
 func (r *PgWorkRepository) List(ctx context.Context, q work.ListQuery) ([]work.WorkSummary, error) {
 	// 按发布者过滤（可选）+ 按发布时间降序稳定排序 + limit/offset 分页。
 	const sql = `
-		SELECT work_id, title, publisher_user_id, artifacts, created_at
+		SELECT work_id, title, publisher_user_id, artifacts, created_at, updated_at
 		FROM works
 		WHERE ($1::text IS NULL OR publisher_user_id = $1)
 		ORDER BY created_at DESC, work_id DESC
@@ -94,7 +94,7 @@ func (r *PgWorkRepository) List(ctx context.Context, q work.ListQuery) ([]work.W
 	for rows.Next() {
 		var s work.WorkSummary
 		var artifacts []byte
-		if err := rows.Scan(&s.WorkID, &s.Title, &s.PublisherUserID, &artifacts, &s.CreatedAt); err != nil {
+		if err := rows.Scan(&s.WorkID, &s.Title, &s.PublisherUserID, &artifacts, &s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
 		var refs []work.ArtifactRef
@@ -119,12 +119,12 @@ func thumbnail(artifacts []work.ArtifactRef) *work.ArtifactRef {
 
 func (r *PgWorkRepository) FindByID(ctx context.Context, workID string) (work.WorkRecord, error) {
 	const q = `
-		SELECT work_id, publisher_user_id, title, description, artifacts, created_at
+		SELECT work_id, publisher_user_id, title, description, artifacts, created_at, updated_at
 		FROM works WHERE work_id = $1`
 	var rec work.WorkRecord
 	var artifacts []byte
 	err := r.pool.QueryRow(ctx, q, workID).Scan(
-		&rec.WorkID, &rec.PublisherUserID, &rec.Title, &rec.Description, &artifacts, &rec.CreatedAt,
+		&rec.WorkID, &rec.PublisherUserID, &rec.Title, &rec.Description, &artifacts, &rec.CreatedAt, &rec.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -136,6 +136,25 @@ func (r *PgWorkRepository) FindByID(ctx context.Context, workID string) (work.Wo
 		return work.WorkRecord{}, err
 	}
 	return rec, nil
+}
+
+func (r *PgWorkRepository) Update(ctx context.Context, w work.WorkRecord) error {
+	artifacts, err := json.Marshal(w.Artifacts)
+	if err != nil {
+		return err
+	}
+	const q = `
+		UPDATE works
+		SET title = $2, description = $3, artifacts = $4, updated_at = $5
+		WHERE work_id = $1`
+	tag, err := r.pool.Exec(ctx, q, w.WorkID, w.Title, w.Description, artifacts, w.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return work.ErrWorkNotFound
+	}
+	return nil
 }
 
 func (r *PgWorkRepository) Delete(ctx context.Context, workID string) error {

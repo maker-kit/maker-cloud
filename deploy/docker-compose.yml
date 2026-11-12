@@ -113,12 +113,16 @@ services:
     depends_on:
       community-postgres:
         condition: service_healthy
+      iot-server:
+        condition: service_started
     ports:
       - "127.0.0.1:8082:8082"
     environment:
       COMMUNITY_LISTEN_ADDR: ":8082"
       COMMUNITY_DATABASE_URL: "postgres://community:${COMMUNITY_POSTGRES_PASSWORD:-dev-community-pg-pass}@community-postgres:5432/community?sslmode=disable"
       COMMUNITY_VERIFICATION_PUBLIC_KEY: "${COMMUNITY_VERIFICATION_PUBLIC_KEY:?COMMUNITY_VERIFICATION_PUBLIC_KEY is required}"
+      COMMUNITY_ASSET_API_URL: "http://iot-server:8080"
+      COMMUNITY_ASSET_OWNER_ID: "demo-owner"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8082/healthz"]
       interval: 5s

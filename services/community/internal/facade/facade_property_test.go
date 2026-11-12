@@ -40,6 +40,10 @@ func (s *spyCore) Get(_ context.Context, workID string) (work.WorkDetail, error)
 	s.record("Get", workID)
 	return work.WorkDetail{WorkID: workID}, nil
 }
+func (s *spyCore) Update(_ context.Context, token, workID string, in work.UpdateInput) (work.UpdateResult, error) {
+	s.record("Update", token, workID, in.Title)
+	return work.UpdateResult{WorkID: workID}, nil
+}
 func (s *spyCore) Delete(_ context.Context, token string, workID string) error {
 	s.record("Delete", token, workID)
 	return nil
@@ -87,4 +91,34 @@ func TestProperty1_FacadeDelegationFidelity(t *testing.T) {
 			t.Fatalf("委派不保真: %+v（期望 Get %q）", c, workID)
 		}
 	})
+}
+
+func TestUpdateFacadeDelegatesCompleteReplacement(t *testing.T) {
+	spy := &spyCore{}
+	server := NewMCPServer(spy).buildServer()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v0"}, nil)
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(context.Background(), serverTransport, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	_, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "work.update",
+		Arguments: map[string]any{
+			"token": "token", "work_id": "w-1", "title": "updated", "description": "new",
+			"artifacts": []map[string]any{{"url": "cavo-object:owners/key", "kind": "thumbnail"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy.mu.Lock()
+	defer spy.mu.Unlock()
+	if len(spy.calls) != 1 || spy.calls[0].method != "Update" || spy.calls[0].args[1] != "w-1" {
+		t.Fatalf("calls = %+v", spy.calls)
+	}
 }

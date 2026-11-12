@@ -25,7 +25,7 @@ func setup(t *rapid.T) kit {
 	if err != nil {
 		t.Fatalf("构造签名器失败: %v", err)
 	}
-	core := work.NewWorkCore(repo, verifier, clk, &seqIDGen{})
+	core := work.NewWorkCore(repo, verifier, clk, &seqIDGen{}, acceptingInspector{})
 	return kit{core: core, repo: repo, clk: clk, signer: signer}
 }
 
@@ -427,6 +427,65 @@ func TestListProjectsThumbnail(t *testing.T) {
 	}
 }
 
+func TestUpdateRequiresOwnerAndReplacesEditableFields(t *testing.T) {
+	k := setupRapidKit(t)
+	ownerToken := k.signer.signFor("u-owner")
+	otherToken := k.signer.signFor("u-other")
+	published, err := k.core.Publish(context.Background(), ownerToken, work.PublishInput{
+		Title: "legacy", Artifacts: oneLegacyArtifact(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := work.UpdateInput{Title: " Updated ", Description: "new", Artifacts: studioArtifacts()}
+	if _, err := k.core.Update(context.Background(), otherToken, published.WorkID, input); !errors.Is(err, work.ErrForbidden) {
+		t.Fatalf("foreign update error = %v", err)
+	}
+	result, err := k.core.Update(context.Background(), ownerToken, published.WorkID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := k.core.Get(context.Background(), published.WorkID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.WorkID != published.WorkID || detail.Title != "Updated" || detail.Description != "new" ||
+		len(detail.Artifacts) != 2 || !detail.UpdatedAt.After(detail.CreatedAt) {
+		t.Fatalf("updated work = %+v result=%+v", detail, result)
+	}
+}
+
+func TestUpdateAssetFailureKeepsExistingWork(t *testing.T) {
+	repo := newMemRepo()
+	clk := newFakeClock()
+	signer, verifier, err := newTestSigner(clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := work.NewWorkCore(repo, verifier, clk, &seqIDGen{}, failingInspector{})
+	token := signer.signFor("u-owner")
+	published, err := core.Publish(context.Background(), token, work.PublishInput{
+		Title: "before", Artifacts: oneLegacyArtifact(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = core.Update(context.Background(), token, published.WorkID, work.UpdateInput{
+		Title: "after", Artifacts: studioArtifacts(),
+	})
+	if !errors.Is(err, work.ErrAssetUnavailable) {
+		t.Fatalf("asset failure = %v", err)
+	}
+	detail, err := core.Get(context.Background(), published.WorkID)
+	if err != nil || detail.Title != "before" {
+		t.Fatalf("work changed after failed inspection: %+v err=%v", detail, err)
+	}
+}
+
+func oneLegacyArtifact() []work.ArtifactRef {
+	return []work.ArtifactRef{{URL: "https://legacy.example/project.cavo", Kind: "project"}}
+}
+
 func setupRapidKit(t *testing.T) kit {
 	t.Helper()
 	repo := newMemRepo()
@@ -436,7 +495,7 @@ func setupRapidKit(t *testing.T) kit {
 		t.Fatal(err)
 	}
 	return kit{
-		core: work.NewWorkCore(repo, verifier, clk, &seqIDGen{}),
+		core: work.NewWorkCore(repo, verifier, clk, &seqIDGen{}, acceptingInspector{}),
 		repo: repo, clk: clk, signer: signer,
 	}
 }

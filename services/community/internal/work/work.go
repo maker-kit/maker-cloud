@@ -16,6 +16,8 @@ import (
 type Work interface {
 	// Publish 入参含 raw JWT。核内先本地验签取发布者 user_id，再校验字段、签发 work_id、落库。
 	Publish(ctx context.Context, token string, in PublishInput) (PublishResult, error)
+	// Update 仅允许发布者完整替换标题、描述与 Studio 产物集合。
+	Update(ctx context.Context, token, workID string, in UpdateInput) (UpdateResult, error)
 	// List 不需身份，按过滤与分页返回摘要列表。
 	List(ctx context.Context, q ListQuery) (ListResult, error)
 	// Get 按 work_id 返回详情，不需身份。
@@ -29,11 +31,12 @@ type core struct {
 	verifier TokenVerifier
 	clk      Clock
 	idgen    IDGenerator
+	assets   AssetInspector
 }
 
 // NewWorkCore 是核的构造。依赖倒置的「倒」由组装点（cmd）注入实现完成。
-func NewWorkCore(repo Repository, verifier TokenVerifier, clk Clock, idgen IDGenerator) Work {
-	return &core{repo: repo, verifier: verifier, clk: clk, idgen: idgen}
+func NewWorkCore(repo Repository, verifier TokenVerifier, clk Clock, idgen IDGenerator, assets AssetInspector) Work {
+	return &core{repo: repo, verifier: verifier, clk: clk, idgen: idgen, assets: assets}
 }
 
 // Publish 发布：验签取 user_id → 字段校验 → 签发 work_id → 落库。验签前置、失败不触达持久化。
@@ -54,12 +57,16 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		if _, err := uuid.Parse(clientID); err != nil || !validStudioArtifacts(in.Artifacts) {
 			return PublishResult{}, ErrInvalidStudioPublish
 		}
+		if err := c.inspectAssets(ctx, in.Artifacts); err != nil {
+			return PublishResult{}, err
+		}
 		in.ClientPublishID = &clientID
 		in.Title = strings.TrimSpace(in.Title)
 		hash := normalizedRequestHash(in)
 		requestHash = &hash
 	}
 
+	createdAt := c.clk.Now()
 	rec := WorkRecord{
 		WorkID:          c.idgen.NewID(), // work_id 核本地签发
 		Title:           in.Title,
@@ -68,7 +75,8 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		PublisherUserID: claims.UserID, // 发布者取自 JWT，写定不可变
 		ClientPublishID: in.ClientPublishID,
 		RequestHash:     requestHash,
-		CreatedAt:       c.clk.Now(),
+		CreatedAt:       createdAt,
+		UpdatedAt:       createdAt,
 	}
 	if rec.ClientPublishID != nil {
 		workID, err := c.repo.CreateIdempotent(ctx, rec)
@@ -81,6 +89,48 @@ func (c *core) Publish(ctx context.Context, token string, in PublishInput) (Publ
 		return PublishResult{}, err
 	}
 	return PublishResult{WorkID: rec.WorkID}, nil
+}
+
+// Update 验签、归属和产物字节校验全部在写库前完成，任何失败都保留原 Work。
+func (c *core) Update(ctx context.Context, token, workID string, in UpdateInput) (UpdateResult, error) {
+	claims, err := c.verifier.Verify(token)
+	if err != nil {
+		return UpdateResult{}, ErrInvalidToken
+	}
+	rec, err := c.repo.FindByID(ctx, workID)
+	if err != nil {
+		return UpdateResult{}, err
+	}
+	if rec.PublisherUserID != claims.UserID {
+		return UpdateResult{}, ErrForbidden
+	}
+	in.Title = strings.TrimSpace(in.Title)
+	if in.Title == "" || !validStudioArtifacts(in.Artifacts) {
+		return UpdateResult{}, ErrInvalidStudioPublish
+	}
+	if err := c.inspectAssets(ctx, in.Artifacts); err != nil {
+		return UpdateResult{}, err
+	}
+	rec.Title = in.Title
+	rec.Description = in.Description
+	rec.Artifacts = in.Artifacts
+	rec.UpdatedAt = c.clk.Now()
+	if err := c.repo.Update(ctx, rec); err != nil {
+		return UpdateResult{}, err
+	}
+	return UpdateResult{WorkID: rec.WorkID, UpdatedAt: rec.UpdatedAt}, nil
+}
+
+func (c *core) inspectAssets(ctx context.Context, artifacts []ArtifactRef) error {
+	if c.assets == nil {
+		return ErrAssetUnavailable
+	}
+	for _, artifact := range artifacts {
+		if err := c.assets.Inspect(ctx, artifact); err != nil {
+			return ErrAssetUnavailable
+		}
+	}
+	return nil
 }
 
 var (
@@ -153,6 +203,7 @@ func (c *core) Get(ctx context.Context, workID string) (WorkDetail, error) {
 		Artifacts:       rec.Artifacts,
 		PublisherUserID: rec.PublisherUserID,
 		CreatedAt:       rec.CreatedAt,
+		UpdatedAt:       rec.UpdatedAt,
 	}, nil
 }
 

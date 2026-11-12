@@ -1,5 +1,5 @@
 // Package facade 是 community 服务的壳（薄）。
-// 起 streamable HTTP MCP server、注册 4 个 tool，把 tool 调用委派给 Work_Core。
+// 起 streamable HTTP MCP server、注册 work.* tool，把调用委派给 Work_Core。
 // 壳不做任何作品业务判定（不验签、不比对发布者、不判定作品存在）——解参 → 调 core → 译结果。
 package facade
 
@@ -36,6 +36,7 @@ func (s *MCPServer) buildServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.publish", Description: "发布作品"}, s.handlePublish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.list", Description: "检索作品列表"}, s.handleList)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.get", Description: "查看作品详情"}, s.handleGet)
+	mcp.AddTool(srv, &mcp.Tool{Name: "work.update", Description: "更新自己发布的作品"}, s.handleUpdate)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.delete", Description: "删除自己发布的作品"}, s.handleDelete)
 
 	return srv

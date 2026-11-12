@@ -1,5 +1,8 @@
 # Implementation Plan: mvp-gallery（community 服务）
 
+> 本清单记录最初四能力基线；Studio 的 `work.update`、严格对象检查与范例导入实现任务以
+> `docs/spec/studio-community-mvp/README.md` 为准。
+
 ## Overview
 
 按 design 的三层单向依赖（facade → work → repository/verifier 抽象 ← pgrepo + EdDSAVerifier）增量落地，组装点唯一落在 `cmd/community-service/main.go`。实现语言 **Go 1.27+**，依赖按 design「依赖清单」精确 pin（`=x.y.z`，不开 caret）。

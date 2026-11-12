@@ -15,8 +15,15 @@ type Repository interface {
 	List(ctx context.Context, q ListQuery) ([]WorkSummary, error)
 	// FindByID 返回一件 Work 全量；不存在返回 ErrWorkNotFound。
 	FindByID(ctx context.Context, workID string) (WorkRecord, error)
+	// Update 完整替换可编辑字段；归属判定已由核完成。
+	Update(ctx context.Context, w WorkRecord) error
 	// Delete 只按 work_id 删（归属判定在核完成后才调用，Repository 不承载归属逻辑）；不存在返回 ErrWorkNotFound。
 	Delete(ctx context.Context, workID string) error
+}
+
+// AssetInspector 在严格 Studio 写入前证明对象字节可读且与声明元数据一致。
+type AssetInspector interface {
+	Inspect(ctx context.Context, artifact ArtifactRef) error
 }
 
 // TokenVerifier 是验签替换点——只验签、无签发（与 user 的 TokenSigner 的本质差异）。

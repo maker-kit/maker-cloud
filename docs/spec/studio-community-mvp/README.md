@@ -1,6 +1,6 @@
 # Cavo Studio 社区一期规格
 
-状态：待总架构审核；本文件只定义规格，不代表已实现或已部署。
+状态：社区发布/列表/详情/删除与 demo 部署已实现；本轮“更新 + 真实对象校验 + 范例导入”增量待总架构审核。
 
 ## 1. 核心场景与边界
 
@@ -28,23 +28,26 @@
 | 能力 | 当前事实 | 一期处理 |
 | --- | --- | --- |
 | 账号 | `services/user` 已实现注册、登录、资料与 Ed25519 JWT；`account.login` 返回 `user_id` 和 1 小时 JWT | 直接复用真实登录，JWT 只进入宿主会话与受保护 MCP 调用 |
-| 社区元数据 | `services/community` 已实现 `work.publish/list/get/delete`、JWT 本地验签与 PostgreSQL 核 | 保留四个 tool 与分层；只增 Studio 必需的产物校验、缩略图摘要和发布幂等 |
-| community 部署 | 当前 demo Compose 没有 community 数据库或 community-service | 实现阶段补一个独立 community_db 与 service；不并入 user/iot 数据库 |
+| 社区元数据 | `services/community` 已实现 `work.publish/list/get/delete`、JWT 本地验签、Studio 产物校验、缩略图摘要与发布幂等 | 沿用现有 `work.*`，只补 owner-only `work.update`，不另建平行“社区图片 API” |
+| community 部署 | demo Compose 已运行独立 community PostgreSQL 与 community-service；2026-11-12 运行库有 3 条 Work，其中仅 1 条有真实可读 thumbnail | 保持独立数据库与服务；增加可重复的范例导入命令，不把范例硬编码进 Studio UI |
 | 对象存储 | IoT cloud 已实现 owner 作用域内的 `presign_upload` / `presign_download`；二进制直传 S3 兼容存储 | maker-desktop 的 Asset application service 复用这两个能力，community 只存稳定引用，不存二进制或预签名 URL |
 | 设备底板照片 | 现有预签名能力已接受合法图片 MIME，但 `file_objects` 只有 owner/object_key/content_type/created_at，尚无设备、拍摄时间或标定关联 | 图片字节继续走同一 S3 兼容存储；设备照片元信息由 IoT 领域补最小关联，不并入 Work |
 | 身份接缝 | community 认 user JWT 的 `sub`；IoT 仍认 `X-Iot-Owner-Id` opaque owner | 本机演示可显式使用 `demo-owner`；它不等于登录 user_id，界面不得假装已完成身份映射 |
 | IoT 管理页 | `/admin/` 已可看 user 目录、设备、App、grant，但 `identity_linked=false` | 不从 Studio 社区调用；只作为演示环境准备工具 |
 
-“代码已存在”不等于“Studio 社区已可用”。当前至少还缺 community 的 demo 部署、稳定产物引用约束、
-列表缩略图、发布重试语义，以及非 demo 身份下的公开作品下载授权。
+“服务健康”不等于“Studio 社区已可用”。当前后端能列出 Work，真实 thumbnail 也可经现有 asset ticket
+读取，但 Studio 尚未解析 `cavo-object:` 并换取下载 ticket；后端还缺 owner-only 更新、严格发布/更新时的
+对象存在性校验、可重复范例导入，以及非 demo 身份下的公开作品下载授权。
 
 ## 3. 领域与版本契约
 
-### 3.1 Work 是不可变发布版本
+### 3.1 Work 标识与可编辑字段
 
-- 一次成功发布生成一个新的 `work_id`；已发布 Work 的发布者、工程产物和缩略图不可原地替换。
-- 同一份本地工程修改后再次发布会生成新的 `work_id`，旧 Work 保持可浏览，除非发布者调用既有
-  `work.delete`。Studio 一期不把删除放进主流程。
+- 一次成功发布生成一个新的 `work_id`；`work_id`、发布者与 `created_at` 发布后不可变。
+- 发布者可用 `work.update` 原地替换标题、描述以及完整 `project`/`thumbnail` 产物集合；更新成功写入
+  `updated_at`。不提供局部 artifact patch，避免元数据与图片引用出现半套状态。
+- 非发布者更新或删除均返回 `forbidden`，不存在返回 `work_not_found`。`work.delete` 让作品和图片立即
+  从社区列表/详情消失；对象字节仍由共享 AssetPort 管理，不在 Work 删除中冒险删除可能复用的对象。
 - 打开社区作品得到一份本地可编辑副本，不会回写原 Work；宿主来源元数据记录
   `origin_work_id` 仅用于显示来源与未来溯源，不擅自扩展 `.cavo` schema，也不赋予覆盖原作品的语义。
 - 新版共享工程契约由 maker-sdk 持有和演进，工程 manifest 声明实际格式版本；community 不复制 schema，
@@ -84,6 +87,8 @@
 - `format_version` 只对 `project` 必填，值与工程 manifest 一致；示例中的 `2` 表示旧 v2 兼容产物，
   不是新版 Qt 的固定写出版本。缩略图不得伪装工程版本。
 - community 仍只持久化 JSONB 引用，不代理二进制。现有 `ArtifactRef` 可增字段而无需拆新领域表。
+- 严格 Studio 发布与更新在写库前必须经注入的 `AssetInspector` 逐个解析稳定引用、换取现有下载 ticket，
+  流式读取对象并核对 MIME、size 与 SHA-256；对象不存在、无权读取或摘要不符时不写入 Work。
 - 新 Studio 发布路径校验稳定引用、两类产物及上述元信息。旧发布者仍可按现有 URL/Kind/MimeType
   形状发布和读取，不因缺少新字段而失败；旧 Work 缺缩略图或新元数据时仍显示详情，卡片使用明确占位。
 - 旧 `http(s)` artifact 保留展示兼容，但 application service 不默认下载任意第三方 project URL；
@@ -91,7 +96,7 @@
 
 ### 3.3 发布幂等
 
-`work.publish` 增加可选 `client_publish_id`（宿主生成 UUID）。旧调用不传时保持现有语义：每次成功
+`work.publish` 接受可选 `client_publish_id`（宿主生成 UUID）。旧调用不传时保持现有语义：每次成功
 调用创建一个新 Work，不承诺请求级幂等；新 Studio 客户端必须传入，community 在非空值的
 `(publisher_user_id, client_publish_id)` 上保证唯一：
 
@@ -138,6 +143,8 @@ CommunityPort.list(offset, limit) -> WorkPage
 CommunityPort.get(work_id) -> WorkDetail
 CommunityPort.open(work_id, target_directory) -> OpenedProject
 CommunityPort.publish(local_project, title, description) -> PublishedWork
+CommunityPort.update(work_id, local_project, title, description) -> UpdatedWork
+CommunityPort.delete(work_id) -> DeletedWork
 ```
 
 maker-sdk 只提供本地能力：工程检查、只读快照、受支持 manifest 版本判断、归档读写、资产字节、
@@ -149,12 +156,12 @@ CommunityPort/AssetPort，并负责取消、超时、重试和可见状态。
 ```text
 WorkCard {
   work_id, title, publisher_user_id, publisher_label?, created_at,
-  thumbnail_ref?, thumbnail_state
+  updated_at, thumbnail_ref?, thumbnail_state
 }
 
 WorkDetail {
   work_id, title, description, publisher_user_id, publisher_label?,
-  created_at, project_ref?, thumbnail_ref?
+  created_at, updated_at, project_ref?, thumbnail_ref?
 }
 
 OpenedProject {
@@ -163,6 +170,10 @@ OpenedProject {
 
 PublishedWork {
   work_id, published_at, local_snapshot_sha256
+}
+
+UpdatedWork {
+  work_id, updated_at, local_snapshot_sha256
 }
 ```
 
@@ -240,6 +251,21 @@ PublishedWork {
 }
 ```
 
+编辑元数据或替换图片/工程时上传新对象后提交完整替换；旧引用不自动删除：
+
+```jsonc
+{
+  "tool": "work.update",
+  "arguments": {
+    "token": "<user JWT>",
+    "work_id": "<uuid>",
+    "title": "黄铜门牌（新版）",
+    "description": "替换封面与工程快照",
+    "artifacts": ["<same complete project + thumbnail shape as work.publish>"]
+  }
+}
+```
+
 下载时从稳定 URI 提取 object key，申请一次新的 GET URL，再下载和校验：
 
 ```json
@@ -275,6 +301,13 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 4. 两个 PUT 成功后，以同一 `client_publish_id` 调用 `work.publish`；超时可原样重试。
 5. 得到 `work_id` 后调用 `work.get` 复核可见，再显示“已发布”。本地后续修改显示为“有未发布更改”。
 
+### 6.3 更新与删除
+
+1. 更新先生成并上传新的完整 project/thumbnail，再调用 `work.update`；community 完成对象读取与摘要核对后
+   才在一个数据库更新中替换元数据，失败时旧 Work 保持不变。
+2. 删除调用既有 `work.delete`；成功后该 `work_id` 不再出现在 list/get。共享对象不随 Work 自动物理删除，
+   避免误删被其他 Work 复用的对象；孤儿对象清理由后续 owner-scoped 运维能力处理。
+
 发布阶段状态固定为 `preparing/uploading_project/uploading_thumbnail/registering/verifying/published/failed`。
 不使用伪百分比；上传有总字节时才显示百分比。失败保留本地工程和发布尝试，可重试，不自动切换工程版本。
 
@@ -300,9 +333,13 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 2. 为 Work 增加 nullable `client_publish_id`，以非空值和发布者建立部分唯一约束，实现新 Studio 发布的
    幂等重放；旧调用不传时保持既有语义，不改旧 `work_id`。
 3. `work.list` 摘要投影一个可选 thumbnail 引用；仍不做全文搜索、标签或推荐。
-4. demo Compose 增加独立 community PostgreSQL、迁移和 community-service。验签公钥从 user 的同一
+4. 增加 `work.update`、`updated_at` 迁移与发布者归属校验；严格 publish/update 通过注入的
+   `AssetInspector` 复用 IoT file ticket 并实际校验对象字节，不新增存储或平行图片协议。
+5. 增加可重复范例导入命令：从配置的 `desktop-studio/example/proj/` 读取工程目录和 cover，生成工程归档
+   与 PNG，使用现有 upload ticket 上传后调用 `work.publish`；范例内容不进入 UI 或业务代码。
+6. demo Compose 增加独立 community PostgreSQL、迁移和 community-service。验签公钥从 user 的同一
    Ed25519 私钥派生后以环境变量注入，community 不在运行期拉取 user。
-5. maker-desktop application services 实现 Account/Community/Asset 网络 adapter、原子落盘、发布编排
+7. maker-desktop application services 实现 Account/Community/Asset 网络 adapter、原子落盘、发布编排
    和可见状态；maker-sdk 只实现工程检查、快照、归档、资产字节与摘要等本地能力。Qt/QML 只消费宿主
    门面。网络实现与 Qt 模块选择由 maker-desktop 规格按工程准则第十二节审核。
 
@@ -316,6 +353,11 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
   快照一致；另覆盖旧 `.cavo` v2 兼容读取。
 - 损坏 ZIP、错误 hash、超出支持版本、对象不存在或无下载权限时，当前工作区逐字节/状态均不变。
 - 同一 `client_publish_id` 在响应丢失后重试只得到一个 `work_id`；同 key 不同载荷返回冲突。
+- strict publish/update 引用不存在、MIME/size/SHA 不匹配时不写库；成功后 thumbnail/project 均可用
+  新 ticket 读取并逐字节匹配。
+- 只有发布者能更新/删除；更新完整替换元数据与两类产物且保留 `work_id/created_at`，删除后 list/get
+  均不可见。
+- 范例导入重复执行不产生重复 Work，导入后的标题、封面与工程归档来自配置的 example/proj 数据。
 - 不带 `client_publish_id` 的旧 `work.publish` 请求与旧三字段 artifact 继续按既有语义成功，不被新
   Studio 严格校验破坏。
 - 发布任一阶段失败不出现 Work 成功状态；成功后 `work.get` 可读，且本地再编辑显示未发布更改。
@@ -326,8 +368,8 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 
 ## 10. 实现任务
 
-1. **community 核与迁移**：扩展 ArtifactRef、验证两类产物、增加幂等发布键和 thumbnail 摘要，补核、
-   Repository、MCP handler 的相关测试与迁移兼容测试。
+1. **community 核与迁移**：保留已有 ArtifactRef/幂等发布/thumbnail 摘要，增加 owner-only update、
+   updated_at 和真实对象检查，补核、Repository、MCP handler 的相关测试与迁移兼容测试。
 2. **部署**：在现有 demo Compose 增加 community_db/community-service 与公钥注入；保持三库独占，
    不改现有共享容器数据，不把密钥写入仓库或 `.demo-env`。
 3. **宿主与 maker-sdk 接缝**：maker-desktop application services 实现 account/community/asset 网络
@@ -335,6 +377,8 @@ IoT MCP 的初始化、tool discovery 与调用都需要有效 owner header。�
 4. **Studio 页面**：原生 QML 实现卡片、详情、登录要求、下载/发布真实状态；不嵌网页、不复制后端逻辑。
 5. **最小相关检查**：community 单元/持久化/MCP 测试，maker-sdk 的坏包与原子失败测试，以及一次真实
    user → community → object store → 本地打开闭环。最终交互效果由用户验收。
+6. **范例数据**：用独立 importer 读取 maker-desktop `example/proj/`，经真实 upload ticket 与
+   `work.publish` 导入；不在 UI、迁移或 community 核里硬编码范例。
 
 ## 11. 待总架构统一的跨域项
 

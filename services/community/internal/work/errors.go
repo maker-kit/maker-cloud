@@ -16,8 +16,11 @@ var (
 	// ErrPublishConflict：同一发布者的 client_publish_id 已用于不同规范化请求。
 	ErrPublishConflict = errors.New("work: client_publish_id 已用于不同发布请求")
 
-	// ErrForbidden：删除时操作者 user_id ≠ 发布者 user_id。对外「无权删除该作品」。
-	ErrForbidden = errors.New("work: 无权删除该作品")
+	// ErrAssetUnavailable：稳定引用无法读取，或对象 MIME/size/SHA 与声明不一致。
+	ErrAssetUnavailable = errors.New("work: 产物不可用或元数据不一致")
+
+	// ErrForbidden：更新/删除时操作者 user_id ≠ 发布者 user_id。
+	ErrForbidden = errors.New("work: 无权修改该作品")
 
 	// ErrWorkNotFound：详情/删除的 work_id 不存在。对外「作品不存在」。
 	ErrWorkNotFound = errors.New("work: 作品不存在")

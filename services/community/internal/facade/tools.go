@@ -43,6 +43,7 @@ type workSummaryIO struct {
 	Thumbnail       *artifactRefIO `json:"thumbnail,omitempty"`
 	PublisherUserID string         `json:"publisher_user_id"`
 	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
 }
 type listOut struct {
 	Items []workSummaryIO `json:"items"`
@@ -58,6 +59,19 @@ type workDetailIO struct {
 	Artifacts       []artifactRefIO `json:"artifacts"`
 	PublisherUserID string          `json:"publisher_user_id"`
 	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type updateIn struct {
+	Token       string          `json:"token" jsonschema:"操作者 JWT"`
+	WorkID      string          `json:"work_id" jsonschema:"作品标识"`
+	Title       string          `json:"title" jsonschema:"作品标题"`
+	Description string          `json:"description,omitempty" jsonschema:"作品描述"`
+	Artifacts   []artifactRefIO `json:"artifacts" jsonschema:"完整 project 与 thumbnail 产物集合"`
+}
+type updateOut struct {
+	WorkID    string    `json:"work_id"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type deleteIn struct {
@@ -68,7 +82,7 @@ type deleteOut struct {
 	Deleted bool `json:"deleted"`
 }
 
-// ——— 4 个 handler：调 core → 译结果，零业务判定 ———
+// ——— handlers：调 core → 译结果，零业务判定 ———
 
 func (s *MCPServer) handlePublish(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, publishOut, error) {
 	res, err := s.core.Publish(ctx, in.Token, work.PublishInput{
@@ -100,6 +114,7 @@ func (s *MCPServer) handleList(ctx context.Context, _ *mcp.CallToolRequest, in l
 			Thumbnail:       fromArtifactRef(it.Thumbnail),
 			PublisherUserID: it.PublisherUserID,
 			CreatedAt:       it.CreatedAt,
+			UpdatedAt:       it.UpdatedAt,
 		})
 	}
 	return nil, listOut{Items: items}, nil
@@ -117,7 +132,18 @@ func (s *MCPServer) handleGet(ctx context.Context, _ *mcp.CallToolRequest, in ge
 		Artifacts:       fromArtifactRefs(d.Artifacts),
 		PublisherUserID: d.PublisherUserID,
 		CreatedAt:       d.CreatedAt,
+		UpdatedAt:       d.UpdatedAt,
 	}, nil
+}
+
+func (s *MCPServer) handleUpdate(ctx context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, updateOut, error) {
+	result, err := s.core.Update(ctx, in.Token, in.WorkID, work.UpdateInput{
+		Title: in.Title, Description: in.Description, Artifacts: toArtifactRefs(in.Artifacts),
+	})
+	if err != nil {
+		return errResult(err), updateOut{}, nil
+	}
+	return nil, updateOut{WorkID: result.WorkID, UpdatedAt: result.UpdatedAt}, nil
 }
 
 func (s *MCPServer) handleDelete(ctx context.Context, _ *mcp.CallToolRequest, in deleteIn) (*mcp.CallToolResult, deleteOut, error) {
@@ -165,6 +191,7 @@ func errResult(err error) *mcp.CallToolResult {
 		errors.Is(err, work.ErrFieldMissing),
 		errors.Is(err, work.ErrInvalidStudioPublish),
 		errors.Is(err, work.ErrPublishConflict),
+		errors.Is(err, work.ErrAssetUnavailable),
 		errors.Is(err, work.ErrForbidden),
 		errors.Is(err, work.ErrWorkNotFound),
 		errors.Is(err, work.ErrInvalidPagination):

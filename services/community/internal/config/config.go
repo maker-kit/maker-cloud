@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 )
 
 type Config struct {
@@ -16,15 +17,20 @@ type Config struct {
 	TLS                      bool
 	CertFile                 string
 	KeyFile                  string
+	AssetAPIURL              string
+	AssetOwnerID             string
+	AssetTimeout             time.Duration
 }
 
 const (
-	envPublicKey = "COMMUNITY_VERIFICATION_PUBLIC_KEY"
-	envDatabase  = "COMMUNITY_DATABASE_URL"
-	envListen    = "COMMUNITY_LISTEN_ADDR"
-	envTLS       = "COMMUNITY_TLS"
-	envCert      = "COMMUNITY_TLS_CERT_FILE"
-	envKey       = "COMMUNITY_TLS_KEY_FILE"
+	envPublicKey  = "COMMUNITY_VERIFICATION_PUBLIC_KEY"
+	envDatabase   = "COMMUNITY_DATABASE_URL"
+	envListen     = "COMMUNITY_LISTEN_ADDR"
+	envTLS        = "COMMUNITY_TLS"
+	envCert       = "COMMUNITY_TLS_CERT_FILE"
+	envKey        = "COMMUNITY_TLS_KEY_FILE"
+	envAssetAPI   = "COMMUNITY_ASSET_API_URL"
+	envAssetOwner = "COMMUNITY_ASSET_OWNER_ID"
 )
 
 func Load() (Config, error) {
@@ -35,12 +41,18 @@ func Load() (Config, error) {
 		TLS:                      os.Getenv(envTLS) == "true",
 		CertFile:                 os.Getenv(envCert),
 		KeyFile:                  os.Getenv(envKey),
+		AssetAPIURL:              os.Getenv(envAssetAPI),
+		AssetOwnerID:             os.Getenv(envAssetOwner),
+		AssetTimeout:             30 * time.Second,
 	}
 	if cfg.VerificationPublicKeyPEM == "" {
 		return Config{}, fmt.Errorf("config: 缺少验签公钥环境变量 %s", envPublicKey)
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("config: 缺少数据库连接环境变量 %s", envDatabase)
+	}
+	if cfg.AssetAPIURL == "" || cfg.AssetOwnerID == "" {
+		return Config{}, fmt.Errorf("config: 缺少对象检查配置 %s/%s", envAssetAPI, envAssetOwner)
 	}
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = ":8082"

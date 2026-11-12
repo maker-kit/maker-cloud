@@ -27,6 +27,18 @@ type PublishResult struct {
 	WorkID string
 }
 
+// UpdateInput 是发布者对 Work 可编辑字段的完整替换；不提供 artifact 局部 patch。
+type UpdateInput struct {
+	Title       string
+	Description string
+	Artifacts   []ArtifactRef
+}
+
+type UpdateResult struct {
+	WorkID    string
+	UpdatedAt time.Time
+}
+
 // ListQuery 是列表检索入参：简单过滤 + 分页。无全文搜索。
 type ListQuery struct {
 	PublisherUserID *string // nil 表示不按发布者过滤
@@ -45,6 +57,7 @@ type WorkSummary struct {
 	Thumbnail       *ArtifactRef
 	PublisherUserID string
 	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // WorkDetail 是详情：元信息 + 产物引用 + 发布者 user_id。
@@ -55,6 +68,7 @@ type WorkDetail struct {
 	Artifacts       []ArtifactRef
 	PublisherUserID string
 	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // WorkRecord 是持久化视图（核与 Repository 之间的数据契约）。
@@ -67,6 +81,7 @@ type WorkRecord struct {
 	ClientPublishID *string
 	RequestHash     *string
 	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // Claims 是从 JWT 取出的操作者身份。community 只读不造。

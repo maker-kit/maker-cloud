@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/xt-line/maker-kit/maker-cloud/services/community/internal/asset"
 	"github.com/xt-line/maker-kit/maker-cloud/services/community/internal/config"
 	"github.com/xt-line/maker-kit/maker-cloud/services/community/internal/facade"
 	"github.com/xt-line/maker-kit/maker-cloud/services/community/internal/work"
@@ -42,8 +43,12 @@ func main() {
 		log.Fatalf("community-service 启动失败（验签公钥）: %v", err)
 	}
 	repo := pgrepo.NewPgWorkRepository(pool)
+	assets, err := asset.NewInspector(cfg.AssetAPIURL, cfg.AssetOwnerID, cfg.AssetTimeout)
+	if err != nil {
+		log.Fatalf("community-service 启动失败（对象检查）: %v", err)
+	}
 
-	core := work.NewWorkCore(repo, verifier, clk, work.UUIDGenerator{})
+	core := work.NewWorkCore(repo, verifier, clk, work.UUIDGenerator{}, assets)
 	server := facade.NewMCPServer(core)
 
 	log.Printf("community-service 监听 %s（TLS=%v）", cfg.ListenAddr, cfg.TLS)
