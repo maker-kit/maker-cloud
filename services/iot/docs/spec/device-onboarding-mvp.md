@@ -55,6 +55,179 @@
 
 设备注册与 session 请求不接受 owner 字段；claim/list 的 user 身份只来自输入 JWT。MCP 挂在 `/devices/mcp`，避免改动现有 `/mcp` cloud-sdk 公共门面。
 
+## HTTP DTO 与错误契约
+
+所有 HTTP 操作均使用 `POST`、`Content-Type: application/json`，成功固定返回 `200 OK` 和 JSON；响应带 `Cache-Control: no-store`。请求使用严格 JSON 解码：未知字段、多个 JSON 值、错误类型、非 `application/json`、超过 128 KiB 均返回 `400 {"code":"invalid_argument"}`。JWT 放在请求体 `token` 字段，不从 `Authorization`、cookie 或 owner header 读取。
+
+ID 规则统一为 1--128 个 ASCII 字符，只允许 `A-Z a-z 0-9 . _ : -`。`device_secret` 与 `app_secret` 必须分别是客户端稳定保存的 32 字节随机值，以无 padding 的 base64url 编码（通常 43 字符）；服务端不会生成、恢复或返回长期 secret。时间字段均为 RFC 3339 JSON 字符串。
+
+### `POST /v1/device-registrations`
+
+请求：
+
+```json
+{
+  "device_id": "stable-random-device-id",
+  "device_name": "Studio Laser",
+  "device_secret": "base64url-encoded-32-random-bytes"
+}
+```
+
+`device_name` trim 后必须为 1--100 字节。同 `device_id`、同名称、同 secret 的未认领设备可重试；名称或 secret 不同返回 `409 conflict`，已认领设备返回 `403 forbidden`。每次成功重试都会签发新的短期 claim token/PIN，并使旧 claim code 失效。
+
+响应：
+
+```json
+{
+  "device_id": "stable-random-device-id",
+  "device_name": "Studio Laser",
+  "provisioning_state": "ready",
+  "broker": {
+    "endpoint": "mqtt://127.0.0.1:1883",
+    "username": "device:stable-random-device-id",
+    "publish_topic": "iot/stable-random-device-id/up",
+    "subscribe_topic": "iot/stable-random-device-id/down"
+  },
+  "claim": {
+    "token": "base64url-encoded-16-random-bytes",
+    "pin": "01234567",
+    "expires_at": "2026-11-13T04:04:18Z"
+  }
+}
+```
+
+### `POST /v1/device-claims`
+
+请求必须二选一且只能提供一个 `claim_token` / `pin`：
+
+```json
+{
+  "token": "user-service-EdDSA-JWT",
+  "device_id": "stable-random-device-id",
+  "claim_token": "short-lived-claim-token",
+  "app_id": "stable-random-app-id",
+  "app_secret": "base64url-encoded-32-random-bytes"
+}
+```
+
+PIN 认领时用 `"pin":"01234567"` 替换 `claim_token`。JWT 必须是当前 User 服务 Ed25519 key 签发的 `alg=EdDSA` token，包含非空 `sub` 和尚未过期的 `exp`。同一 JWT `sub`、同一 `app_id`、同一 `app_secret` 的成功认领可幂等重试；不同 owner 返回 `403 forbidden`，同 owner 但 App ID/secret 不同返回 `409 conflict`。错误 code 会消耗一次 PIN/token 失败计数；累计 5 次后返回 `429 rate_limited`，过期返回 `410 expired`。
+
+响应不会返回 App secret：
+
+```json
+{
+  "device_id": "stable-random-device-id",
+  "device_name": "Studio Laser",
+  "claim_state": "ready",
+  "broker": {
+    "endpoint": "mqtt://127.0.0.1:1883",
+    "username": "app:stable-random-app-id",
+    "publish_topic": "app/stable-random-app-id/send",
+    "subscribe_topic": "app/stable-random-app-id/recv"
+  }
+}
+```
+
+### `POST /v1/device-list`
+
+请求：
+
+```json
+{"token":"user-service-EdDSA-JWT"}
+```
+
+响应只含 JWT `sub` 已认领的设备，`devices` 在无结果时为 `[]`：
+
+```json
+{
+  "devices": [
+    {
+      "device_id": "stable-random-device-id",
+      "device_name": "Studio Laser",
+      "lifecycle": "active",
+      "provisioning_state": "ready",
+      "claim_state": "ready",
+      "presence": "online",
+      "last_seen": "2026-11-13T03:54:19Z",
+      "runtime_state": {"mode":"idle","progress_percent":0}
+    }
+  ]
+}
+```
+
+尚无 presence 时省略 `last_seen`，`presence` 为 `offline`；超过服务端 presence TTL 后也派生为 `offline`，但保留最后一次服务端接收时间和 runtime 快照。
+
+### `POST /v1/device-sessions`
+
+请求：
+
+```json
+{
+  "device_id": "stable-random-device-id",
+  "device_secret": "base64url-encoded-32-random-bytes",
+  "boot_id": "random-id-for-this-process-boot"
+}
+```
+
+响应中的 `session_token` 是短期敏感值，只在本次响应交付给已持有长期 device secret 的设备；每次成功调用都会提高 `session_epoch` 并使旧 session 立即失效：
+
+```json
+{
+  "device_id": "stable-random-device-id",
+  "session_id": "base64url-encoded-random-id",
+  "session_token": "base64url-encoded-session-token",
+  "session_epoch": 1,
+  "expires_at": "2026-11-14T03:54:18Z"
+}
+```
+
+### `POST /v1/device-presence`
+
+请求中的 `seq` 必须为正数，并在当前 session/boot 内严格递增；`state` 必须能编码为不超过 64 KiB 的 JSON object：
+
+```json
+{
+  "device_id": "stable-random-device-id",
+  "session_id": "server-issued-session-id",
+  "session_token": "server-issued-session-token",
+  "boot_id": "same-boot-id-used-to-open-session",
+  "seq": 1,
+  "state": {"mode":"idle","progress_percent":0}
+}
+```
+
+响应：
+
+```json
+{
+  "accepted": true,
+  "session_epoch": 1,
+  "seq": 1,
+  "last_seen": "2026-11-13T03:54:19Z"
+}
+```
+
+错误 session token、已过期/被轮换的 session 或 boot 不匹配返回 `401 unauthenticated`；同 session/boot 下重复或倒退的 `seq` 返回 `409 conflict`。
+
+### HTTP 错误映射
+
+| HTTP | `code` | 含义 |
+|---:|---|---|
+| 400 | `invalid_argument` | DTO、JSON、Content-Type、ID、secret、互斥字段或大小约束错误 |
+| 401 | `unauthenticated` | JWT、设备 secret、claim code 或 session 凭据无效 |
+| 403 | `forbidden` | owner 不匹配、已认领设备重新注册或状态不允许 |
+| 404 | `not_found` | `device_id` 不存在 |
+| 409 | `conflict` | 身份/凭据碰撞或 presence `seq` 不递增 |
+| 410 | `expired` | claim code 已过期 |
+| 429 | `rate_limited` | claim code 失败次数已达 5 次 |
+| 503 | `unavailable` | PostgreSQL、broker、绑定或服务内部依赖暂不可用 |
+
+错误响应形状固定为 `{"code":"<code>"}`，不返回内部错误文本或凭据。
+
+### MCP 对齐
+
+`/devices/mcp` 是 stateless Streamable HTTP MCP；五个 tool 的 input/output schema 与上述 HTTP JSON 完全同形。成功结果在 MCP `structuredContent` 中返回对应 DTO；失败返回 `isError:true`，唯一文本 content 是同名 code（如 `unauthenticated` 或 `conflict`），HTTP transport 本身仍按 MCP 协议返回。`tools/list` 可发现且只发现 `device.register`、`device.claim`、`device.list`、`device.open_session`、`device.report_presence`。
+
 ## 持久化与恢复
 
 - 新表与索引全部用 `CREATE TABLE/INDEX IF NOT EXISTS` 追加，不修改、删除或回填旧 `devices/apps/grants`、camera/photo、community 数据。
