@@ -25,18 +25,12 @@ var schemaStatements = []string{
 	`ALTER TABLE works ADD COLUMN IF NOT EXISTS category TEXT`,
 	`ALTER TABLE works ADD COLUMN IF NOT EXISTS support TEXT`,
 	`ALTER TABLE works ADD COLUMN IF NOT EXISTS source_attribution JSONB`,
-	`DO $$ BEGIN
-		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'works_category_check' AND conrelid = 'works'::regclass) THEN
-			ALTER TABLE works ADD CONSTRAINT works_category_check
-				CHECK (category IS NULL OR category IN ('nameplate', 'pattern', 'glass', 'furniture'));
-		END IF;
-	END $$`,
-	`DO $$ BEGIN
-		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'works_support_check' AND conrelid = 'works'::regclass) THEN
-			ALTER TABLE works ADD CONSTRAINT works_support_check
-				CHECK (support IS NULL OR support IN ('editable', 'inspiration'));
-		END IF;
-	END $$`,
+	`ALTER TABLE works DROP CONSTRAINT IF EXISTS works_category_check`,
+	`ALTER TABLE works ADD CONSTRAINT works_category_check
+		CHECK (category IS NULL OR category IN ('nameplate', 'pattern', 'glass', 'furniture', 'toy', 'figurine', 'decor'))`,
+	`ALTER TABLE works DROP CONSTRAINT IF EXISTS works_support_check`,
+	`ALTER TABLE works ADD CONSTRAINT works_support_check
+		CHECK (support IS NULL OR support IN ('editable', 'inspiration', 'asset'))`,
 	`DO $$ BEGIN
 		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'works_source_attribution_check' AND conrelid = 'works'::regclass) THEN
 			ALTER TABLE works ADD CONSTRAINT works_source_attribution_check

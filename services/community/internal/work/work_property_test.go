@@ -500,6 +500,22 @@ func inspirationArtifact() []work.ArtifactRef {
 	}}
 }
 
+func modelAssetArtifacts() []work.ArtifactRef {
+	modelSize, thumbnailSize := int64(4096), int64(512)
+	return []work.ArtifactRef{
+		{
+			URL:  "cavo-object:owners/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/44444444444444444444444444444444",
+			Kind: "model", MimeType: "model/gltf-binary",
+			SHA256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", SizeBytes: &modelSize,
+		},
+		{
+			URL:  "cavo-object:owners/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/55555555555555555555555555555555",
+			Kind: "thumbnail", MimeType: "image/jpeg",
+			SHA256: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", SizeBytes: &thumbnailSize,
+		},
+	}
+}
+
 func sourceAttribution() *work.SourceAttribution {
 	return &work.SourceAttribution{
 		OriginalTitle: "Museum object", Creator: "Original maker",
@@ -540,6 +556,20 @@ func TestStructuredMetadataDerivesSupportAndPreservesLegacy(t *testing.T) {
 	if err != nil || inspirationDetail.Category != work.CategoryGlass || inspirationDetail.Support != work.SupportInspiration ||
 		inspirationDetail.Attribution == nil || inspirationDetail.Attribution.Creator != "Original maker" {
 		t.Fatalf("inspiration metadata = %+v err=%v", inspirationDetail, err)
+	}
+
+	assetID := "7b1e0f56-1f0c-4b55-99c1-245191643d43"
+	asset, err := k.core.Publish(context.Background(), token, work.PublishInput{
+		ClientPublishID: &assetID, Title: "Toy car GLB", Artifacts: modelAssetArtifacts(),
+		Category: category(work.CategoryToy), Attribution: sourceAttribution(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetDetail, err := k.core.Get(context.Background(), asset.WorkID)
+	if err != nil || assetDetail.Category != work.CategoryToy || assetDetail.Support != work.SupportAsset ||
+		len(assetDetail.Artifacts) != 2 || assetDetail.Artifacts[0].Kind != "model" {
+		t.Fatalf("3D asset metadata = %+v err=%v", assetDetail, err)
 	}
 
 	invalidID := "84ec4297-1b52-4d21-8bfe-82ccf6c1b095"

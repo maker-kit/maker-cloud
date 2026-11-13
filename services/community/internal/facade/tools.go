@@ -35,7 +35,7 @@ type publishIn struct {
 	Title           string               `json:"title" jsonschema:"作品标题"`
 	Description     string               `json:"description,omitempty" jsonschema:"作品描述"`
 	Artifacts       []artifactRefIO      `json:"artifacts" jsonschema:"产物引用，至少一条"`
-	Category        *string              `json:"category,omitempty" jsonschema:"题材：nameplate/pattern/glass/furniture"`
+	Category        *string              `json:"category,omitempty" jsonschema:"题材：nameplate/pattern/glass/furniture/toy/figurine/decor"`
 	Attribution     *sourceAttributionIO `json:"source_attribution,omitempty" jsonschema:"外部原作署名；灵感内容必填"`
 }
 type publishOut struct {
@@ -47,7 +47,7 @@ type listIn struct {
 	Mine            bool    `json:"mine,omitempty" jsonschema:"只看当前 JWT sub 发布的作品"`
 	Token           string  `json:"token,omitempty" jsonschema:"mine 模式下必填的用户 JWT"`
 	Category        *string `json:"category,omitempty" jsonschema:"题材过滤"`
-	Support         *string `json:"support,omitempty" jsonschema:"用途过滤：editable/inspiration/unknown"`
+	Support         *string `json:"support,omitempty" jsonschema:"用途过滤：editable/inspiration/asset/unknown"`
 	Limit           int     `json:"limit" jsonschema:"每页条数"`
 	Offset          int     `json:"offset" jsonschema:"偏移"`
 }
@@ -86,7 +86,7 @@ type updateIn struct {
 	WorkID      string               `json:"work_id" jsonschema:"作品标识"`
 	Title       string               `json:"title" jsonschema:"作品标题"`
 	Description string               `json:"description,omitempty" jsonschema:"作品描述"`
-	Artifacts   []artifactRefIO      `json:"artifacts" jsonschema:"完整 project 与 thumbnail 产物集合"`
+	Artifacts   []artifactRefIO      `json:"artifacts" jsonschema:"完整 project+thumbnail、model+thumbnail 或单 thumbnail 产物集合"`
 	Category    *string              `json:"category,omitempty" jsonschema:"题材；省略时保留"`
 	Attribution *sourceAttributionIO `json:"source_attribution,omitempty" jsonschema:"来源署名；省略时保留"`
 }

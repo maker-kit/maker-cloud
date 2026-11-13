@@ -203,6 +203,36 @@ func validInspirationArtifacts(artifacts []ArtifactRef) bool {
 		(artifact.MimeType == "image/png" || artifact.MimeType == "image/jpeg") && artifact.FormatVersion == nil
 }
 
+// A reusable 3D asset is source material, not a native editable Studio project.
+// It therefore carries the original model plus a browse thumbnail and no project format version.
+func validAssetArtifacts(artifacts []ArtifactRef) bool {
+	if len(artifacts) != 2 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, artifact := range artifacts {
+		if seen[artifact.Kind] || !studioObjectRef.MatchString(artifact.URL) ||
+			!studioDigest.MatchString(artifact.SHA256) || artifact.SizeBytes == nil || *artifact.SizeBytes <= 0 ||
+			artifact.FormatVersion != nil {
+			return false
+		}
+		seen[artifact.Kind] = true
+		switch artifact.Kind {
+		case "model":
+			if artifact.MimeType != "model/gltf-binary" && artifact.MimeType != "model/gltf+json" {
+				return false
+			}
+		case "thumbnail":
+			if artifact.MimeType != "image/png" && artifact.MimeType != "image/jpeg" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return seen["model"] && seen["thumbnail"]
+}
+
 func strictSupport(artifacts []ArtifactRef, category *Category, attribution *SourceAttribution) (Support, error) {
 	if category != nil && !validWriteCategory(*category) {
 		return "", ErrInvalidMetadata
@@ -212,6 +242,12 @@ func strictSupport(artifacts []ArtifactRef, category *Category, attribution *Sou
 	}
 	if validStudioArtifacts(artifacts) {
 		return SupportEditable, nil
+	}
+	if validAssetArtifacts(artifacts) {
+		if category == nil || attribution == nil {
+			return "", ErrInvalidMetadata
+		}
+		return SupportAsset, nil
 	}
 	if !validInspirationArtifacts(artifacts) {
 		return "", ErrInvalidStudioPublish
@@ -224,7 +260,8 @@ func strictSupport(artifacts []ArtifactRef, category *Category, attribution *Sou
 
 func validWriteCategory(category Category) bool {
 	switch category {
-	case CategoryNameplate, CategoryPattern, CategoryGlass, CategoryFurniture:
+	case CategoryNameplate, CategoryPattern, CategoryGlass, CategoryFurniture,
+		CategoryToy, CategoryFigurine, CategoryDecor:
 		return true
 	default:
 		return false
@@ -237,7 +274,7 @@ func validCategoryFilter(category Category) bool {
 
 func validSupportFilter(support Support) bool {
 	switch support {
-	case SupportEditable, SupportInspiration, SupportUnknown:
+	case SupportEditable, SupportInspiration, SupportAsset, SupportUnknown:
 		return true
 	default:
 		return false

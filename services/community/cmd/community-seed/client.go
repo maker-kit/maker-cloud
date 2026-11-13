@@ -80,6 +80,24 @@ func (c *seedClient) hasCuratedWork(ctx context.Context, item preparedCurated) (
 	return false, nil
 }
 
+func (c *seedClient) hasCurated3DWork(ctx context.Context, item preparedCurated3D) (bool, error) {
+	items, err := c.listAll(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, summary := range items {
+		if summary.Title != item.Title {
+			continue
+		}
+		detail, err := c.get(ctx, summary.WorkID)
+		if err == nil && detail.Description == item.Description &&
+			detail.hasDigest("model", item.ModelSHA256) && detail.hasDigest("thumbnail", item.ThumbnailSHA256) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (c *seedClient) listAll(ctx context.Context) ([]workSummary, error) {
 	if c.loaded {
 		return c.works, nil
@@ -208,6 +226,44 @@ func (c *seedClient) publishCurated(ctx context.Context, item preparedCurated) (
 				"url": "cavo-object:" + thumbnail, "kind": "thumbnail", "mime_type": item.MimeType,
 				"sha256": item.SHA256, "size_bytes": len(item.body),
 			}},
+		},
+	})
+	if err != nil || result.IsError {
+		return "", errors.New("work.publish failed")
+	}
+	var output struct {
+		WorkID string `json:"work_id"`
+	}
+	if err := decodeStructured(result, &output); err != nil || output.WorkID == "" {
+		return "", errors.New("work.publish returned invalid output")
+	}
+	c.works = append(c.works, workSummary{WorkID: output.WorkID, Title: item.Title})
+	return output.WorkID, nil
+}
+
+func (c *seedClient) publishCurated3D(ctx context.Context, item preparedCurated3D) (string, error) {
+	model, err := c.upload(ctx, "model/gltf-binary", item.model)
+	if err != nil {
+		return "", err
+	}
+	thumbnail, err := c.upload(ctx, item.ThumbnailMimeType, item.thumbnail)
+	if err != nil {
+		return "", err
+	}
+	clientID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("cavo-community-curated-3d:"+item.Slug+":"+item.ModelSHA256+":"+item.ThumbnailSHA256)).String()
+	result, err := c.session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "work.publish",
+		Arguments: map[string]any{
+			"token": c.token, "client_publish_id": clientID,
+			"title": item.Title, "description": item.Description, "category": item.Category,
+			"source_attribution": map[string]any{
+				"original_title": item.OriginalTitle, "creator": item.Creator, "source_url": item.SourceURL,
+				"license_id": item.LicenseID, "license_url": item.LicenseURL,
+			},
+			"artifacts": []map[string]any{
+				{"url": "cavo-object:" + model, "kind": "model", "mime_type": "model/gltf-binary", "sha256": item.ModelSHA256, "size_bytes": len(item.model)},
+				{"url": "cavo-object:" + thumbnail, "kind": "thumbnail", "mime_type": item.ThumbnailMimeType, "sha256": item.ThumbnailSHA256, "size_bytes": len(item.thumbnail)},
+			},
 		},
 	})
 	if err != nil || result.IsError {

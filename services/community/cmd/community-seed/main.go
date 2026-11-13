@@ -14,18 +14,20 @@ import (
 )
 
 type settings struct {
-	examplesRoot string
-	curatedFile  string
-	communityURL string
-	assetAPIURL  string
-	assetOwner   string
-	token        string
-	userMCPURL   string
-	userName     string
-	userPassword string
-	dryRun       bool
-	auditOnly    bool
-	verifyOnly   bool
+	examplesRoot       string
+	curatedFile        string
+	curated3DFile      string
+	curated3DAssetRoot string
+	communityURL       string
+	assetAPIURL        string
+	assetOwner         string
+	token              string
+	userMCPURL         string
+	userName           string
+	userPassword       string
+	dryRun             bool
+	auditOnly          bool
+	verifyOnly         bool
 }
 
 func main() {
@@ -63,11 +65,18 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("prepare curated manifest: %w", err)
 		}
 	}
-	if len(directories) == 0 && len(curated) == 0 && !cfg.auditOnly {
+	var curated3D []preparedCurated3D
+	if cfg.curated3DFile != "" {
+		curated3D, err = prepareCurated3DManifest(cfg.curated3DFile, cfg.curated3DAssetRoot)
+		if err != nil {
+			return fmt.Errorf("prepare curated 3D manifest: %w", err)
+		}
+	}
+	if len(directories) == 0 && len(curated) == 0 && len(curated3D) == 0 && !cfg.auditOnly {
 		return errors.New("seed input contains no projects or curated items")
 	}
 	if cfg.dryRun {
-		fmt.Printf("community-seed: validated projects=%d curated=%d\n", len(directories), len(curated))
+		fmt.Printf("community-seed: validated projects=%d curated=%d curated_3d=%d\n", len(directories), len(curated), len(curated3D))
 		return nil
 	}
 
@@ -132,26 +141,50 @@ func run(ctx context.Context) error {
 		}
 		fmt.Printf("community-seed: %s -> %s\n", item.Slug, workID)
 	}
+	for _, item := range curated3D {
+		exists, err := client.hasCurated3DWork(ctx, item)
+		if err != nil {
+			return fmt.Errorf("check %s: %w", item.Slug, err)
+		}
+		if exists {
+			verb := "already present"
+			if cfg.verifyOnly {
+				verb = "verified"
+			}
+			fmt.Printf("community-seed: %s %s\n", item.Slug, verb)
+			continue
+		}
+		if cfg.verifyOnly {
+			return fmt.Errorf("verify %s: work is missing", item.Slug)
+		}
+		workID, err := client.publishCurated3D(ctx, item)
+		if err != nil {
+			return fmt.Errorf("publish %s: %w", item.Slug, err)
+		}
+		fmt.Printf("community-seed: %s -> %s\n", item.Slug, workID)
+	}
 	return nil
 }
 
 func loadSettings(ctx context.Context) (settings, error) {
 	result := settings{
-		examplesRoot: os.Getenv("COMMUNITY_SEED_EXAMPLES_ROOT"),
-		curatedFile:  os.Getenv("COMMUNITY_SEED_CURATED_MANIFEST"),
-		communityURL: envOr("COMMUNITY_SEED_MCP_URL", "http://127.0.0.1:8082"),
-		assetAPIURL:  envOr("COMMUNITY_SEED_ASSET_API_URL", "http://127.0.0.1:8080"),
-		assetOwner:   envOr("COMMUNITY_SEED_ASSET_OWNER_ID", "demo-owner"),
-		token:        os.Getenv("COMMUNITY_SEED_TOKEN"),
-		userMCPURL:   envOr("COMMUNITY_SEED_USER_MCP_URL", "http://127.0.0.1:8081"),
-		userName:     os.Getenv("COMMUNITY_SEED_USER_NAME"),
-		userPassword: os.Getenv("COMMUNITY_SEED_USER_PASSWORD"),
-		dryRun:       os.Getenv("COMMUNITY_SEED_DRY_RUN") == "1",
-		auditOnly:    os.Getenv("COMMUNITY_SEED_AUDIT_ONLY") == "1",
-		verifyOnly:   os.Getenv("COMMUNITY_SEED_VERIFY_ONLY") == "1",
+		examplesRoot:       os.Getenv("COMMUNITY_SEED_EXAMPLES_ROOT"),
+		curatedFile:        os.Getenv("COMMUNITY_SEED_CURATED_MANIFEST"),
+		curated3DFile:      os.Getenv("COMMUNITY_SEED_3D_MANIFEST"),
+		curated3DAssetRoot: os.Getenv("COMMUNITY_SEED_3D_ASSET_ROOT"),
+		communityURL:       envOr("COMMUNITY_SEED_MCP_URL", "http://127.0.0.1:8082"),
+		assetAPIURL:        envOr("COMMUNITY_SEED_ASSET_API_URL", "http://127.0.0.1:8080"),
+		assetOwner:         envOr("COMMUNITY_SEED_ASSET_OWNER_ID", "demo-owner"),
+		token:              os.Getenv("COMMUNITY_SEED_TOKEN"),
+		userMCPURL:         envOr("COMMUNITY_SEED_USER_MCP_URL", "http://127.0.0.1:8081"),
+		userName:           os.Getenv("COMMUNITY_SEED_USER_NAME"),
+		userPassword:       os.Getenv("COMMUNITY_SEED_USER_PASSWORD"),
+		dryRun:             os.Getenv("COMMUNITY_SEED_DRY_RUN") == "1",
+		auditOnly:          os.Getenv("COMMUNITY_SEED_AUDIT_ONLY") == "1",
+		verifyOnly:         os.Getenv("COMMUNITY_SEED_VERIFY_ONLY") == "1",
 	}
-	if result.examplesRoot == "" && result.curatedFile == "" && !result.auditOnly {
-		return settings{}, errors.New("provide COMMUNITY_SEED_EXAMPLES_ROOT or COMMUNITY_SEED_CURATED_MANIFEST")
+	if result.examplesRoot == "" && result.curatedFile == "" && result.curated3DFile == "" && !result.auditOnly {
+		return settings{}, errors.New("provide COMMUNITY_SEED_EXAMPLES_ROOT, COMMUNITY_SEED_CURATED_MANIFEST, or COMMUNITY_SEED_3D_MANIFEST")
 	}
 	return result, nil
 }

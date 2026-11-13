@@ -12,6 +12,9 @@ const (
 	CategoryPattern       Category = "pattern"
 	CategoryGlass         Category = "glass"
 	CategoryFurniture     Category = "furniture"
+	CategoryToy           Category = "toy"
+	CategoryFigurine      Category = "figurine"
+	CategoryDecor         Category = "decor"
 	CategoryUncategorized Category = "uncategorized"
 )
 
@@ -20,6 +23,7 @@ type Support string
 const (
 	SupportEditable    Support = "editable"
 	SupportInspiration Support = "inspiration"
+	SupportAsset       Support = "asset"
 	SupportUnknown     Support = "unknown"
 )
 
