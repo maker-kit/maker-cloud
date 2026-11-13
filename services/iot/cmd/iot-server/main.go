@@ -37,6 +37,7 @@ import (
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin/userclient"
 	iotauth "github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/auth"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/deviceclaim"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/photo"
 )
 
@@ -88,6 +89,36 @@ func run() error {
 	photoService := photo.NewService(photoRepo, cloud, objects)
 	boundCloud := photo.NewBindingAwareCloud(cloud, photoService)
 
+	var deviceHTTP, deviceMCP http.Handler
+	if cfg.DeviceOnboardingEnabled {
+		deviceRepo, err := deviceclaim.OpenPostgres(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer deviceRepo.Close()
+		verifier, err := deviceclaim.NewEdDSAVerifier(cfg.UserVerificationPublicKey, time.Now)
+		if err != nil {
+			return err
+		}
+		provisioner, err := deviceclaim.NewDynSecProvisioner(deviceclaim.DynSecConfig{
+			URL: cfg.BrokerURL, AdminUsername: cfg.BrokerAdminUsername,
+			AdminPassword: cfg.BrokerAdminPassword, CAFile: cfg.BrokerCAFile,
+			RequireTLS: cfg.Env == "prod",
+		})
+		if err != nil {
+			return err
+		}
+		deviceService, err := deviceclaim.NewService(deviceRepo, provisioner, boundCloud, verifier, deviceclaim.Config{
+			BrokerEndpoint: cfg.PublicBrokerURL, ClaimTTL: cfg.DeviceClaimTTL,
+			SessionTTL: cfg.DeviceSessionTTL, PresenceTTL: cfg.DevicePresenceTTL,
+		})
+		if err != nil {
+			return err
+		}
+		deviceHTTP = deviceclaim.NewHTTPHandler(deviceService)
+		deviceMCP = deviceclaim.NewMCPHandler(deviceService)
+	}
+
 	// —— 订阅云居中通配 topic：回调把实际 topic + 原始字节交给 Cloud_Core ——
 	// 来源身份只由实际命中的已认证 topic 推导，不信任 Frame 自报（spec-04 需求 5.4）。
 	ingress := func(topic string, payload []byte) {
@@ -110,7 +141,7 @@ func run() error {
 	if cfg.AdminUserMCPURL != "" {
 		users = userclient.NewMCPDirectory(cfg.AdminUserMCPURL)
 	}
-	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, photoHTTP)
+	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, photoHTTP, deviceHTTP, deviceMCP)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -136,50 +167,65 @@ func run() error {
 
 // config 是 iot-server 的运行配置，全部来自环境变量 / 部署 secret。
 type config struct {
-	Env                string
-	HTTPAddr           string
-	MCPPath            string
-	DatabaseURL        string
-	BrokerURL          string
-	BrokerUsername     string
-	BrokerPasswordFile string
-	BrokerCAFile       string
-	S3Endpoint         string
-	S3Region           string
-	S3Bucket           string
-	S3PathStyle        bool
-	S3AccessKeyID      string
-	S3SecretAccessKey  string
-	S3SessionToken     string
-	PresignDefaultTTL  time.Duration
-	PresignMaxTTL      time.Duration
-	AdminEnabled       bool
-	AdminUserMCPURL    string
+	Env                       string
+	HTTPAddr                  string
+	MCPPath                   string
+	DatabaseURL               string
+	BrokerURL                 string
+	BrokerUsername            string
+	BrokerPasswordFile        string
+	BrokerCAFile              string
+	S3Endpoint                string
+	S3Region                  string
+	S3Bucket                  string
+	S3PathStyle               bool
+	S3AccessKeyID             string
+	S3SecretAccessKey         string
+	S3SessionToken            string
+	PresignDefaultTTL         time.Duration
+	PresignMaxTTL             time.Duration
+	AdminEnabled              bool
+	AdminUserMCPURL           string
+	DeviceOnboardingEnabled   bool
+	PublicBrokerURL           string
+	BrokerAdminUsername       string
+	BrokerAdminPassword       string
+	UserVerificationPublicKey string
+	DeviceClaimTTL            time.Duration
+	DeviceSessionTTL          time.Duration
+	DevicePresenceTTL         time.Duration
 }
 
 // loadConfig 从环境变量读取配置并做 prod 暴露面校验。
 // 秘密（DB DSN、broker 密码、S3 凭证）不打印到启动日志。
 func loadConfig() (config, error) {
 	c := config{
-		Env:                envOr("IOT_ENV", "dev"),
-		HTTPAddr:           envOr("IOT_HTTP_ADDR", "127.0.0.1:8080"),
-		MCPPath:            envOr("IOT_MCP_PATH", "/mcp"),
-		DatabaseURL:        os.Getenv("IOT_DATABASE_URL"),
-		BrokerURL:          envOr("IOT_BROKER_URL", "mqtt://localhost:1883"),
-		BrokerUsername:     os.Getenv("IOT_BROKER_USERNAME"),
-		BrokerPasswordFile: os.Getenv("IOT_BROKER_PASSWORD_FILE"),
-		BrokerCAFile:       os.Getenv("IOT_BROKER_CA_FILE"),
-		S3Endpoint:         os.Getenv("IOT_S3_ENDPOINT"),
-		S3Region:           envOr("IOT_S3_REGION", "us-east-1"),
-		S3Bucket:           os.Getenv("IOT_S3_BUCKET"),
-		S3PathStyle:        envBool("IOT_S3_PATH_STYLE", false),
-		S3AccessKeyID:      os.Getenv("AWS_ACCESS_KEY_ID"),
-		S3SecretAccessKey:  os.Getenv("AWS_SECRET_ACCESS_KEY"),
-		S3SessionToken:     os.Getenv("AWS_SESSION_TOKEN"),
-		PresignDefaultTTL:  envDuration("IOT_PRESIGN_DEFAULT_TTL", core.DefaultPresignTTL),
-		PresignMaxTTL:      envDuration("IOT_PRESIGN_MAX_TTL", core.MaxPresignTTL),
-		AdminEnabled:       envBool("IOT_ADMIN_ENABLED", false),
-		AdminUserMCPURL:    os.Getenv("IOT_ADMIN_USER_MCP_URL"),
+		Env:                       envOr("IOT_ENV", "dev"),
+		HTTPAddr:                  envOr("IOT_HTTP_ADDR", "127.0.0.1:8080"),
+		MCPPath:                   envOr("IOT_MCP_PATH", "/mcp"),
+		DatabaseURL:               os.Getenv("IOT_DATABASE_URL"),
+		BrokerURL:                 envOr("IOT_BROKER_URL", "mqtt://localhost:1883"),
+		BrokerUsername:            os.Getenv("IOT_BROKER_USERNAME"),
+		BrokerPasswordFile:        os.Getenv("IOT_BROKER_PASSWORD_FILE"),
+		BrokerCAFile:              os.Getenv("IOT_BROKER_CA_FILE"),
+		S3Endpoint:                os.Getenv("IOT_S3_ENDPOINT"),
+		S3Region:                  envOr("IOT_S3_REGION", "us-east-1"),
+		S3Bucket:                  os.Getenv("IOT_S3_BUCKET"),
+		S3PathStyle:               envBool("IOT_S3_PATH_STYLE", false),
+		S3AccessKeyID:             os.Getenv("AWS_ACCESS_KEY_ID"),
+		S3SecretAccessKey:         os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		S3SessionToken:            os.Getenv("AWS_SESSION_TOKEN"),
+		PresignDefaultTTL:         envDuration("IOT_PRESIGN_DEFAULT_TTL", core.DefaultPresignTTL),
+		PresignMaxTTL:             envDuration("IOT_PRESIGN_MAX_TTL", core.MaxPresignTTL),
+		AdminEnabled:              envBool("IOT_ADMIN_ENABLED", false),
+		AdminUserMCPURL:           os.Getenv("IOT_ADMIN_USER_MCP_URL"),
+		DeviceOnboardingEnabled:   envBool("IOT_DEVICE_ONBOARDING_ENABLED", false),
+		PublicBrokerURL:           os.Getenv("IOT_PUBLIC_BROKER_URL"),
+		BrokerAdminUsername:       os.Getenv("IOT_BROKER_ADMIN_USERNAME"),
+		UserVerificationPublicKey: os.Getenv("IOT_USER_VERIFICATION_PUBLIC_KEY"),
+		DeviceClaimTTL:            envDuration("IOT_DEVICE_CLAIM_TTL", 10*time.Minute),
+		DeviceSessionTTL:          envDuration("IOT_DEVICE_SESSION_TTL", 24*time.Hour),
+		DevicePresenceTTL:         envDuration("IOT_DEVICE_PRESENCE_TTL", 45*time.Second),
 	}
 
 	if strings.TrimSpace(c.DatabaseURL) == "" {
@@ -202,6 +248,23 @@ func loadConfig() (config, error) {
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return config{}, errors.New("IOT_ADMIN_USER_MCP_URL must be an absolute HTTP URL")
 		}
+	}
+	if c.DeviceOnboardingEnabled {
+		if c.Env != "dev" {
+			return config{}, errors.New("IOT_DEVICE_ONBOARDING_ENABLED is dev-only until a trusted public bootstrap exists")
+		}
+		if strings.TrimSpace(c.PublicBrokerURL) == "" || strings.TrimSpace(c.BrokerAdminUsername) == "" || strings.TrimSpace(c.UserVerificationPublicKey) == "" {
+			return config{}, errors.New("device onboarding requires public broker URL, broker admin username, and user verification key")
+		}
+		parsed, err := url.Parse(c.PublicBrokerURL)
+		if err != nil || (parsed.Scheme != "mqtt" && parsed.Scheme != "mqtts") || parsed.Host == "" || parsed.User != nil {
+			return config{}, errors.New("IOT_PUBLIC_BROKER_URL must be an absolute mqtt/mqtts URL without credentials")
+		}
+		password, err := readSecretFile("IOT_BROKER_ADMIN_PASSWORD_FILE")
+		if err != nil {
+			return config{}, err
+		}
+		c.BrokerAdminPassword = password
 	}
 
 	if c.BrokerPasswordFile != "" {
@@ -230,7 +293,7 @@ func (c config) channelConfig() channel.MQTTConfig {
 	}
 }
 
-func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, photos http.Handler) http.Handler {
+func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, photos, devices, deviceMCP http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	if enableAdmin {
 		adminService := admin.NewService(service, users)
@@ -245,6 +308,16 @@ func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mc
 		mux.Handle("GET /v1/devices/{device_id}/cameras", photos)
 		mux.Handle("POST /v1/photos/complete", photos)
 		mux.Handle("GET /v1/photos/{capture_id}", photos)
+	}
+	if devices != nil {
+		mux.Handle("POST /v1/device-registrations", devices)
+		mux.Handle("POST /v1/device-claims", devices)
+		mux.Handle("POST /v1/device-list", devices)
+		mux.Handle("POST /v1/device-sessions", devices)
+		mux.Handle("POST /v1/device-presence", devices)
+	}
+	if deviceMCP != nil {
+		mux.Handle("/devices/mcp", deviceMCP)
 	}
 	mux.Handle("/", httpfacade.New(service, auth))
 	mux.Handle(mcpPath, mcpfacade.New(service, auth))
@@ -305,6 +378,18 @@ func envDuration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return parsed
+}
+
+func readSecretFile(envKey string) (string, error) {
+	path := strings.TrimSpace(os.Getenv(envKey))
+	if path == "" {
+		return "", errors.New(envKey + " is required")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || strings.TrimSpace(string(raw)) == "" {
+		return "", errors.New(envKey + " is unreadable or empty")
+	}
+	return strings.TrimSpace(string(raw)), nil
 }
 
 // redactScheme 只保留 broker URL 的 scheme 用于日志，避免泄漏 host/凭证。

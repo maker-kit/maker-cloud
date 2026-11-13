@@ -40,6 +40,20 @@ IoT 云服务（原 `iot-kit/iot-cloud/iot-server`），独立 Go module：
 显示或恢复时把它作为 `object_key` 传给 `POST /v1/files/downloads` 续签短 GET。数据库、Frame 和
 工程都不保存预签名 URL；broker 密码也不进入这些 API。
 
+## 设备注册与真实账号认领
+
+新增路径默认关闭，完整契约见 `docs/spec/device-onboarding-mvp.md`。显式启用后提供：
+
+- HTTP：`/v1/device-registrations`、`/v1/device-claims`、`/v1/device-list`、
+  `/v1/device-sessions`、`/v1/device-presence`；
+- MCP：`/devices/mcp`，tools 为 `device.register`、`device.claim`、`device.list`、
+  `device.open_session`、`device.report_presence`。
+
+该路径用 user Ed25519 公钥本地验 JWT，真实 owner 只取 `sub`。它不替换旧的
+`X-Iot-Owner-Id`/`demo-owner` dev 接口，不把注册/认领塞进 Frame，也不把 `active` 当在线状态。
+设备与 App 的 256 bit secret 只保存带 salt 的哈希；claim token/PIN 和 presence session token
+同样只保存不可逆验证值。
+
 ## cloud-sdk 依赖
 
 `go.mod` 用 `replace` 临时指向 `../../../../iot-kit/sdk/cloud-sdk`（本地双仓并列检出），

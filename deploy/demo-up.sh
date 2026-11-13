@@ -7,6 +7,7 @@ COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
 LAN_COMPOSE_FILE="$SCRIPT_DIR/docker-compose.lan.yml"
 ENV_FILE="$SCRIPT_DIR/.demo-env"
 SECRET_FILE="$SCRIPT_DIR/secrets/broker_password.txt"
+ADMIN_SECRET_FILE="$SCRIPT_DIR/secrets/broker_admin_password.txt"
 
 USE_LAN=0
 case "${1:-}" in
@@ -48,7 +49,7 @@ require_command curl
 require_command openssl
 
 umask 077
-trap 'rm -f "${TMP_SECRET:-}" "${TMP_ENV:-}"' EXIT HUP INT TERM
+trap 'rm -f "${TMP_SECRET:-}" "${TMP_ADMIN_SECRET:-}" "${TMP_ENV:-}"' EXIT HUP INT TERM
 
 load_saved_env_if_unset() {
     name="$1"
@@ -201,11 +202,20 @@ if [ ! -f "$SECRET_FILE" ]; then
     TMP_SECRET=
 fi
 chmod 600 "$SECRET_FILE"
+MOSQUITTO_ADMIN_PASSWORD="${MOSQUITTO_ADMIN_PASSWORD:-dev-admin-pass}"
+export MOSQUITTO_ADMIN_PASSWORD
+TMP_ADMIN_SECRET=$(mktemp "$SCRIPT_DIR/secrets/.broker_admin_password.XXXXXX")
+printf '%s\n' "$MOSQUITTO_ADMIN_PASSWORD" >"$TMP_ADMIN_SECRET"
+chmod 600 "$TMP_ADMIN_SECRET"
+mv "$TMP_ADMIN_SECRET" "$ADMIN_SECRET_FILE"
+TMP_ADMIN_SECRET=
+chmod 600 "$ADMIN_SECRET_FILE"
 # 本轮不接登录，dev 签名 key 无持久化必要；只在当前脚本进程与 Compose 子进程间传递。
 USER_SIGNING_PRIVATE_KEY="${USER_SIGNING_PRIVATE_KEY:-$(openssl genpkey -algorithm ED25519 2>/dev/null)}"
 export USER_SIGNING_PRIVATE_KEY
 COMMUNITY_VERIFICATION_PUBLIC_KEY="${COMMUNITY_VERIFICATION_PUBLIC_KEY:-$(printf '%s' "$USER_SIGNING_PRIVATE_KEY" | openssl pkey -pubout 2>/dev/null)}"
 export COMMUNITY_VERIFICATION_PUBLIC_KEY
+export IOT_USER_VERIFICATION_PUBLIC_KEY="$COMMUNITY_VERIFICATION_PUBLIC_KEY"
 IOT_TEST_CLOUD_USER="${IOT_TEST_CLOUD_USER:-cloud}"
 IOT_TEST_CLOUD_PASSWORD=$(sed -n '1p' "$SECRET_FILE")
 [ -n "$IOT_TEST_CLOUD_PASSWORD" ] || {
@@ -244,6 +254,8 @@ if [ "$USE_LAN" -eq 1 ]; then
     }
     IOT_DEMO_BROKER_LAN_URL="mqtt://$IOT_DEMO_LAN_IP:1883"
 fi
+IOT_PUBLIC_BROKER_URL="${IOT_PUBLIC_BROKER_URL:-${IOT_DEMO_BROKER_LAN_URL:-$IOT_TEST_BROKER_URL}}"
+export IOT_PUBLIC_BROKER_URL
 # 预签名 URL 必须对宿主机/设备可达：iot-server 用同一可达地址签名（内部 Stat 与外部客户端同 host）。
 # 未探测到 LAN IP 时退回容器内名（仅容器内部可用，宿主不可达）。
 if [ -n "$IOT_DEMO_LAN_IP" ]; then

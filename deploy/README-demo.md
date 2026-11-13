@@ -53,6 +53,13 @@ open http://127.0.0.1:8080/admin/
 
 `demo-up.sh` 可重复执行：固定的 `app:A`、`app:B`、`device:A`、`device:camera-A` principal 会被
 幂等更新，已有 volume 不清空。`.demo-env` 权限为 `600` 且已被 gitignore。
+
+新设备注册/认领由 compose 显式开启，但仍只经宿主 loopback 暴露。HTTP 入口为
+`/v1/device-registrations`、`/v1/device-claims`、`/v1/device-list`、
+`/v1/device-sessions`、`/v1/device-presence`，同功能 MCP 位于 `/devices/mcp`。
+它使用与 community 相同的 user Ed25519 验签公钥，但 owner 只取 JWT `sub`，不使用
+`CAVO_IOT_OWNER_ID`。完整安全与幂等契约见
+`../services/iot/docs/spec/device-onboarding-mvp.md`。
 首次启动会创建独立 `maker_user` 数据卷并执行现有
 `services/user/migrations/0001_accounts.sql`；已有数据卷不会被清空。user 的 dev 签名
 私钥优先取调用方 `USER_SIGNING_PRIVATE_KEY`，否则由 `demo-up.sh` 只在当前进程内临时生成，

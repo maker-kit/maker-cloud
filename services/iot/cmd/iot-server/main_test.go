@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,6 +33,14 @@ func setMinimalConfigEnv(t *testing.T) {
 		"IOT_PRESIGN_MAX_TTL",
 		"IOT_ADMIN_ENABLED",
 		"IOT_ADMIN_USER_MCP_URL",
+		"IOT_DEVICE_ONBOARDING_ENABLED",
+		"IOT_PUBLIC_BROKER_URL",
+		"IOT_BROKER_ADMIN_USERNAME",
+		"IOT_BROKER_ADMIN_PASSWORD_FILE",
+		"IOT_USER_VERIFICATION_PUBLIC_KEY",
+		"IOT_DEVICE_CLAIM_TTL",
+		"IOT_DEVICE_SESSION_TTL",
+		"IOT_DEVICE_PRESENCE_TTL",
 	} {
 		t.Setenv(key, "")
 	}
@@ -89,7 +98,7 @@ func TestLoadConfigRejectsUnsafeMCPPath(t *testing.T) {
 }
 
 func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil, nil, nil)
 	cases := []struct {
 		name   string
 		method string
@@ -114,7 +123,7 @@ func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
 }
 
 func TestPublicHandlerHidesAdminOutsideDev(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/", nil))
 	if rec.Code != http.StatusNotFound {
@@ -126,7 +135,7 @@ func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.
 	photoHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	})
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, photoHandler)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, photoHandler, nil, nil)
 
 	photoRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(photoRecorder, httptest.NewRequest(http.MethodPost, "/v1/cameras", nil))
@@ -138,6 +147,63 @@ func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.
 	handler.ServeHTTP(deviceRecorder, httptest.NewRequest(http.MethodGet, "/v1/devices", nil))
 	if deviceRecorder.Code != http.StatusUnauthorized {
 		t.Fatalf("existing V1 status = %d, want 401", deviceRecorder.Code)
+	}
+}
+
+func TestPublicHandlerKeepsOnboardingSeparateFromLegacyDeviceRoutes(t *testing.T) {
+	deviceHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, deviceHandler, deviceHandler)
+
+	newRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(newRecorder, httptest.NewRequest(http.MethodPost, "/v1/device-registrations", nil))
+	if newRecorder.Code != http.StatusAccepted {
+		t.Fatalf("onboarding status = %d, want 202", newRecorder.Code)
+	}
+
+	legacyRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(legacyRecorder, httptest.NewRequest(http.MethodGet, "/v1/devices", nil))
+	if legacyRecorder.Code != http.StatusUnauthorized {
+		t.Fatalf("legacy status = %d, want 401", legacyRecorder.Code)
+	}
+}
+
+func TestLoadConfigRejectsOnboardingWithoutExplicitTrustInputs(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("IOT_DEVICE_ONBOARDING_ENABLED", "true")
+	_, err := loadConfig()
+	if err == nil || !strings.Contains(err.Error(), "device onboarding requires") {
+		t.Fatalf("error = %v, want onboarding fail-fast", err)
+	}
+}
+
+func TestLoadConfigAcceptsExplicitDevOnboardingInputs(t *testing.T) {
+	setMinimalConfigEnv(t)
+	secretFile := filepath.Join(t.TempDir(), "dynsec-admin")
+	if err := os.WriteFile(secretFile, []byte("admin-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("IOT_DEVICE_ONBOARDING_ENABLED", "true")
+	t.Setenv("IOT_PUBLIC_BROKER_URL", "mqtt://127.0.0.1:1883")
+	t.Setenv("IOT_BROKER_ADMIN_USERNAME", "dynsec-admin")
+	t.Setenv("IOT_BROKER_ADMIN_PASSWORD_FILE", secretFile)
+	t.Setenv("IOT_USER_VERIFICATION_PUBLIC_KEY", "verification-key")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.DeviceOnboardingEnabled || cfg.BrokerAdminPassword != "admin-secret" {
+		t.Fatalf("unexpected onboarding config: enabled=%v password=%q", cfg.DeviceOnboardingEnabled, cfg.BrokerAdminPassword)
+	}
+}
+
+func TestLoadConfigRejectsOnboardingInProd(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("IOT_ENV", "prod")
+	t.Setenv("IOT_BROKER_URL", "mqtts://broker:8883")
+	t.Setenv("IOT_DEVICE_ONBOARDING_ENABLED", "true")
+	_, err := loadConfig()
+	if err == nil || !strings.Contains(err.Error(), "dev-only") {
+		t.Fatalf("error = %v, want dev-only rejection", err)
 	}
 }
 
