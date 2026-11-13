@@ -130,6 +130,25 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Read-only demo product catalog. No database, orders, payment, inventory, or cross-service dependency.
+  shop-service:
+    build:
+      context: ../services/shop
+      dockerfile: ../../deploy/Dockerfile.shop
+    container_name: maker-shop-service
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      SHOP_LISTEN_ADDR: ":8083"
+      SHOP_CATALOG_FILE: "/app/catalog/products.json"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8083/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   seaweedfs:
     image: chrislusf/seaweedfs:4.51
     container_name: iot-seaweedfs

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "demo_only": true,
+  "products": [
+    {
+      "id": "laser-module-5mw-red", "slug": "laser-module-5mw-red", "name": "5mW 红光定位模块",
+      "summary": "低功率红光定位与光路校准模块", "description": "演示目录商品，用于低功率定位、对焦辅助和教育实验；不是厂商实物报价。",
+      "category": "module", "price": {"currency": "CNY", "amount_minor": 3900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/5mW_Mini_Laser_Diode_Module.jpg/960px-5mW_Mini_Laser_Diode_Module.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:5mW_Mini_Laser_Diode_Module.jpg", "creator": "Suyash Dwivedi", "license_id": "CC-BY-SA-4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0"},
+      "specs": {"optical_power": "5 mW", "wavelength": "red visible", "use": "positioning and alignment"}
+    },
+    {
+      "id": "laser-module-red-focus", "slug": "laser-module-red-focus", "name": "红光可调焦模块",
+      "summary": "适合小型平台演示的可调焦二极管模块", "description": "演示目录商品，展示可调焦模块形态；参数和价格为界面样例，不对应图片作者或具体厂商销售。",
+      "category": "module", "price": {"currency": "CNY", "amount_minor": 12900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Laser_Diode_Module.jpg/960px-Laser_Diode_Module.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Laser_Diode_Module.jpg", "creator": "Robert Howie", "license_id": "CC-BY-SA-2.0", "license_url": "https://creativecommons.org/licenses/by-sa/2.0"},
+      "specs": {"form": "diode module", "focus": "manual", "use": "bench prototyping"}
+    },
+    {
+      "id": "laser-module-red-pair", "slug": "laser-module-red-pair", "name": "红光模块双件套",
+      "summary": "用于双光路和教学实验的模块套装", "description": "演示目录商品，仅表达商品列表与详情结构；不提供库存、支付或厂商承诺。",
+      "category": "module", "price": {"currency": "CNY", "amount_minor": 22900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6c/Red_diode_laser_modules.jpg/960px-Red_diode_laser_modules.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Red_diode_laser_modules.jpg", "creator": "Jacopo Werther", "license_id": "CC-BY-SA-4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0"},
+      "specs": {"quantity": "2 modules", "wavelength": "red visible", "use": "optics demonstration"}
+    },
+    {
+      "id": "desktop-engraver-compact", "slug": "desktop-engraver-compact", "name": "桌面激光雕刻机",
+      "summary": "适合工作室演示的紧凑雕刻设备", "description": "演示目录中的通用桌面雕刻机条目，图片用于设备形态参考，不代表图中设备正在销售。",
+      "category": "engraver", "price": {"currency": "CNY", "amount_minor": 329900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9c/Incisore_laser_2.jpg/960px-Incisore_laser_2.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Incisore_laser_2.jpg", "creator": "Donano21", "license_id": "CC-BY-SA-4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0"},
+      "specs": {"workspace": "desktop class", "materials": "wood and coated sheet", "interface": "USB"}
+    },
+    {
+      "id": "desktop-engraver-enclosed", "slug": "desktop-engraver-enclosed", "name": "封闭式激光雕刻机",
+      "summary": "带封闭工作区的教学与创客空间设备", "description": "演示目录中的封闭式设备条目；不包含购物车、订单、库存或实际销售保证。",
+      "category": "engraver", "price": {"currency": "CNY", "amount_minor": 699900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Laser_engraving_machine.jpg/960px-Laser_engraving_machine.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Laser_engraving_machine.jpg", "creator": "Rht bd", "license_id": "CC-BY-SA-4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0"},
+      "specs": {"enclosure": "full", "workspace": "medium", "exhaust": "external connection"}
+    },
+    {
+      "id": "laser-cutter-makerspace", "slug": "laser-cutter-makerspace", "name": "创客空间激光切割机",
+      "summary": "用于板材切割与教学的中型设备", "description": "演示目录中的通用激光切割设备，图片来自开放许可素材，不声称与具体厂商产品一致。",
+      "category": "cutter", "price": {"currency": "CNY", "amount_minor": 1599900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1b/Laser_cutter.jpg/960px-Laser_cutter.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Laser_cutter.jpg", "creator": "hunterdt", "license_id": "CC-BY-SA-3.0", "license_url": "https://creativecommons.org/licenses/by-sa/3.0"},
+      "specs": {"workspace": "makerspace class", "materials": "wood and acrylic", "cooling": "external"}
+    },
+    {
+      "id": "laser-cutter-library", "slug": "laser-cutter-library", "name": "公共工坊激光切割机",
+      "summary": "适合共享工坊的封闭式切割平台", "description": "演示目录条目，突出设备列表和详情字段；图片作者、来源和许可单独保留。",
+      "category": "cutter", "price": {"currency": "CNY", "amount_minor": 2299900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/Library_laser_cutter.jpg/960px-Library_laser_cutter.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Library_laser_cutter.jpg", "creator": "Mbrickn", "license_id": "CC-BY-SA-4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0"},
+      "specs": {"workspace": "large desktop", "enclosure": "full", "use": "shared workshop"}
+    },
+    {
+      "id": "laser-cutter-industrial-4kw", "slug": "laser-cutter-industrial-4kw", "name": "4kW 工业激光切割平台",
+      "summary": "飞行光路工业切割设备展示条目", "description": "工业级设备的演示目录条目，仅供页面展示和协议联调，不构成真实销售报价。",
+      "category": "cutter", "price": {"currency": "CNY", "amount_minor": 168000000},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c4/Industrial_4kW_laser_with_flying_optics_system.jpg/960px-Industrial_4kW_laser_with_flying_optics_system.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Industrial_4kW_laser_with_flying_optics_system.jpg", "creator": "Metaveld BV", "license_id": "CC-BY-SA-3.0", "license_url": "https://creativecommons.org/licenses/by-sa/3.0"},
+      "specs": {"laser_power": "4 kW class", "optics": "flying optics", "use": "industrial sheet cutting"}
+    },
+    {
+      "id": "laser-head-cnc", "slug": "laser-head-cnc", "name": "CNC 激光切割头组件",
+      "summary": "用于设备集成展示的切割头组件", "description": "演示目录中的组件类商品，图片为工厂使用场景，不代表独立组件的品牌或规格。",
+      "category": "accessory", "price": {"currency": "CNY", "amount_minor": 899900},
+      "image": {"url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/CNC_Laser_Cutting_Head_in_Use_at_Martin_Guitar_Factory.jpg/960px-CNC_Laser_Cutting_Head_in_Use_at_Martin_Guitar_Factory.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:CNC_Laser_Cutting_Head_in_Use_at_Martin_Guitar_Factory.jpg", "creator": "Henrysz", "license_id": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0"},
+      "specs": {"component": "cutting head", "mount": "CNC integration", "use": "machine retrofit demo"}
+    },
+    {
+      "id": "laser-control-panel", "slug": "laser-control-panel", "name": "激光与 CNC 控制面板",
+      "summary": "用于设备联调展示的控制面板组件", "description": "演示目录中的控制附件条目，不包含设备控制协议、库存或订单能力。",
+      "category": "accessory", "price": {"currency": "CNY", "amount_minor": 249900},
+      "image": {"url": "https://upload.wikimedia.org/wikipedia/commons/d/dc/Laser-and-CNC-Control.jpg", "source_url": "https://commons.wikimedia.org/wiki/File:Laser-and-CNC-Control.jpg", "creator": "Mercurybds", "license_id": "CC-BY-3.0", "license_url": "https://creativecommons.org/licenses/by/3.0"},
+      "specs": {"component": "control panel", "interface": "machine console", "use": "integration demonstration"}
+    }
+  ]
+}
