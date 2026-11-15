@@ -65,7 +65,7 @@
       "model_sha256": "9862ff753f25ca6738bf5924afbfde01b794fae73db3f94bcd8cdc7cc570d9bb", "model_size_bytes": 2028924,
       "thumbnail_asset": "ChairDamaskPurplegold.jpg", "thumbnail_source_url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ChairDamaskPurplegold/screenshot/screenshot.jpg",
       "thumbnail_mime_type": "image/jpeg", "thumbnail_sha256": "2e8e3ff1b6f72ffe2d23d3804da2becbbe5de2f8e8c2836d66b0223b414129a9", "thumbnail_size_bytes": 4090, "thumbnail_width": 150, "thumbnail_height": 114,
-      "original_title": "Chair Damask Purplegold", "creator": "Eric Chadwick",
+      "original_title": "Chair Damask Purplegold", "creator": "© 2021 Wayfair; models and textures by Eric Chadwick",
       "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ChairDamaskPurplegold", "license_id": "CC-BY-4.0", "license_name": "Creative Commons Attribution 4.0 International", "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
       "downloaded_at": "2026-11-13", "modifications": "GLB 与官方 JPEG 原样保存；未修改模型或封面。"
     },
@@ -78,7 +78,7 @@
       "model_sha256": "66c4261fc0f5fe77f11a4f457b61774e5c7f43f9a382b49720cef0e128738416", "model_size_bytes": 1076624,
       "thumbnail_asset": "GlassBrokenWindow.jpg", "thumbnail_source_url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/GlassBrokenWindow/screenshot/screenshot.jpg",
       "thumbnail_mime_type": "image/jpeg", "thumbnail_sha256": "9dc61bf2ac14b711a7731af8e5ddc9e350c05acfcf4b1775eb6c33c4217db843", "thumbnail_size_bytes": 37233, "thumbnail_width": 255, "thumbnail_height": 256,
-      "original_title": "Glass Broken Window", "creator": "Eric Chadwick",
+      "original_title": "Glass Broken Window", "creator": "© 2023 Wayfair; entire asset by Eric Chadwick",
       "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassBrokenWindow", "license_id": "CC-BY-4.0", "license_name": "Creative Commons Attribution 4.0 International", "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
       "downloaded_at": "2026-11-13", "modifications": "GLB 与官方 JPEG 原样保存；未修改模型或封面。"
     },

@@ -110,6 +110,57 @@ func TestPostgresMetadataFilteringAndBackfill(t *testing.T) {
 	if err != nil || repeated.Unchanged != 1 || repeated.Changed != 0 {
 		t.Fatalf("repeated apply = %+v err=%v", repeated, err)
 	}
+
+	assetCurrent := &work.SourceAttribution{
+		OriginalTitle: "Asset", Creator: "Artist", SourceURL: "https://example.com/asset",
+		LicenseID: "CC-BY-4.0", LicenseURL: "https://creativecommons.org/licenses/by/4.0/legalcode",
+	}
+	asset := work.WorkRecord{
+		WorkID: "00000000-0000-0000-0000-000000000005", PublisherUserID: "u-a", Title: "Licensed asset",
+		Artifacts: []work.ArtifactRef{
+			{Kind: "model", SHA256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"},
+			{Kind: "thumbnail", SHA256: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+		},
+		Category: work.CategoryDecor, Support: work.SupportAsset, Attribution: assetCurrent,
+		CreatedAt: base.Add(5 * time.Minute), UpdatedAt: base.Add(5 * time.Minute),
+	}
+	if err := repository.Create(ctx, asset); err != nil {
+		t.Fatal(err)
+	}
+	assetReplacement := *assetCurrent
+	assetReplacement.Creator = "Copyright holder; Artist"
+	correction := AttributionCorrectionPlan{Version: 1, Items: []AttributionCorrectionItem{{
+		Match: AttributionCorrectionMatch{
+			WorkID: asset.WorkID, Category: asset.Category, Support: asset.Support,
+			Artifacts: []MetadataBackfillArtifactRef{
+				{Kind: "model", SHA256: asset.Artifacts[0].SHA256},
+				{Kind: "thumbnail", SHA256: asset.Artifacts[1].SHA256},
+			},
+			Attribution: *assetCurrent,
+		},
+		Attribution: assetReplacement,
+	}}}
+	dryCorrection, err := repository.CorrectAssetAttributions(ctx, correction, false)
+	if err != nil || dryCorrection.Changed != 1 {
+		t.Fatalf("correction dry-run = %+v err=%v", dryCorrection, err)
+	}
+	beforeCorrection, err := repository.FindByID(ctx, asset.WorkID)
+	if err != nil || beforeCorrection.Attribution.Creator != "Artist" {
+		t.Fatalf("correction dry-run changed row: %+v err=%v", beforeCorrection, err)
+	}
+	appliedCorrection, err := repository.CorrectAssetAttributions(ctx, correction, true)
+	if err != nil || appliedCorrection.Changed != 1 {
+		t.Fatalf("correction apply = %+v err=%v", appliedCorrection, err)
+	}
+	afterCorrection, err := repository.FindByID(ctx, asset.WorkID)
+	if err != nil || afterCorrection.Attribution.Creator != "Copyright holder; Artist" ||
+		afterCorrection.Title != asset.Title || len(afterCorrection.Artifacts) != len(asset.Artifacts) {
+		t.Fatalf("corrected row = %+v err=%v", afterCorrection, err)
+	}
+	repeatedCorrection, err := repository.CorrectAssetAttributions(ctx, correction, true)
+	if err != nil || repeatedCorrection.Unchanged != 1 || repeatedCorrection.Changed != 0 {
+		t.Fatalf("repeated correction = %+v err=%v", repeatedCorrection, err)
+	}
 }
 
 func categoryAddress(value work.Category) *work.Category { return &value }

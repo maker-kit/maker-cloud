@@ -229,3 +229,16 @@ go run ./cmd/community-metadata-backfill
 
 只有经过独立部署授权后才可追加 `COMMUNITY_METADATA_BACKFILL_APPLY=1` 提交。任一条匹配为 0/多行、
 已存在元数据冲突或同一 Work 被重复命中时，整个事务失败；不会改发布者、artifact 或 legacy 未匹配行。
+
+Wayfair 署名勘误使用独立计划与命令，不放宽通用元数据回填规则。命令同时锁定 Work ID、分类、用途、
+完整 artifact kind/SHA-256 集合和原署名；默认只读回滚，只有显式设置 apply 才更新
+`source_attribution`：
+
+```sh
+COMMUNITY_ATTRIBUTION_CORRECTION_DATABASE_URL='<approved-database-url>' \
+COMMUNITY_ATTRIBUTION_CORRECTION_PLAN=seed/attribution-correction-2026-11-wayfair.json \
+go run ./cmd/community-attribution-correction
+```
+
+核对 dry-run 结果后追加 `COMMUNITY_ATTRIBUTION_CORRECTION_APPLY=1`。重复执行会报告 unchanged；任何守卫不匹配
+都会回滚整批，不修改标题、描述、发布者、分类、用途或 artifact。

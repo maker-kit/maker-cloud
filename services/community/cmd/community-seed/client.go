@@ -124,10 +124,21 @@ func (c *seedClient) listAll(ctx context.Context) ([]workSummary, error) {
 }
 
 type workDetail struct {
-	WorkID      string         `json:"work_id"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Artifacts   []workArtifact `json:"artifacts"`
+	WorkID      string             `json:"work_id"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	Category    string             `json:"category"`
+	Support     string             `json:"support"`
+	Attribution *sourceAttribution `json:"source_attribution"`
+	Artifacts   []workArtifact     `json:"artifacts"`
+}
+
+type sourceAttribution struct {
+	OriginalTitle string `json:"original_title"`
+	Creator       string `json:"creator"`
+	SourceURL     string `json:"source_url"`
+	LicenseID     string `json:"license_id"`
+	LicenseURL    string `json:"license_url"`
 }
 
 type workArtifact struct {

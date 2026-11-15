@@ -72,6 +72,60 @@ func TestLiveCommunityCRUDAndAssets(t *testing.T) {
 	}
 }
 
+func TestLiveWayfairAttributionCorrection(t *testing.T) {
+	if os.Getenv("COMMUNITY_ATTRIBUTION_LIVE_VERIFY") != "1" {
+		t.Skip("set COMMUNITY_ATTRIBUTION_LIVE_VERIFY=1 to verify corrected Community records")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client, err := newSeedClient(ctx,
+		envOr("COMMUNITY_SEED_MCP_URL", "http://127.0.0.1:8082"),
+		envOr("COMMUNITY_SEED_ASSET_API_URL", "http://127.0.0.1:8080"),
+		envOr("COMMUNITY_SEED_ASSET_OWNER_ID", "demo-owner"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	expected := map[string]struct {
+		creator, modelSHA, thumbnailSHA string
+	}{
+		"8b85874a-e2ab-498d-b20e-719404be4591": {
+			creator:      "© 2021 Wayfair; models and textures by Eric Chadwick",
+			modelSHA:     "9862ff753f25ca6738bf5924afbfde01b794fae73db3f94bcd8cdc7cc570d9bb",
+			thumbnailSHA: "2e8e3ff1b6f72ffe2d23d3804da2becbbe5de2f8e8c2836d66b0223b414129a9",
+		},
+		"8c2c3ce0-a3a3-4158-8521-355743fffbaa": {
+			creator:      "© 2023 Wayfair; entire asset by Eric Chadwick",
+			modelSHA:     "66c4261fc0f5fe77f11a4f457b61774e5c7f43f9a382b49720cef0e128738416",
+			thumbnailSHA: "9dc61bf2ac14b711a7731af8e5ddc9e350c05acfcf4b1775eb6c33c4217db843",
+		},
+	}
+	items, err := client.listAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := make(map[string]bool, len(items))
+	for _, item := range items {
+		listed[item.WorkID] = true
+	}
+	for workID, want := range expected {
+		if !listed[workID] {
+			t.Fatalf("work.list omitted %s", workID)
+		}
+		detail, err := client.get(ctx, workID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if detail.Category != "decor" || detail.Support != "asset" || detail.Attribution == nil ||
+			detail.Attribution.Creator != want.creator || detail.Attribution.LicenseID != "CC-BY-4.0" ||
+			!detail.hasDigest("model", want.modelSHA) || !detail.hasDigest("thumbnail", want.thumbnailSHA) {
+			t.Fatalf("unexpected corrected detail for %s: %+v", workID, detail)
+		}
+	}
+	t.Logf("work.list returned %d records; both corrected details retained their original artifacts", len(items))
+}
+
 func publishLiveWork(t *testing.T, ctx context.Context, client *seedClient, project, thumbnail []byte) string {
 	t.Helper()
 	_, projectArtifact := uploadLiveArtifact(t, ctx, client, "project", "application/zip", project, 3)

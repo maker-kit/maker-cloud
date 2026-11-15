@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "match": {
+        "work_id": "8b85874a-e2ab-498d-b20e-719404be4591",
+        "category": "decor",
+        "support": "asset",
+        "artifacts": [
+          {"kind": "model", "sha256": "9862ff753f25ca6738bf5924afbfde01b794fae73db3f94bcd8cdc7cc570d9bb"},
+          {"kind": "thumbnail", "sha256": "2e8e3ff1b6f72ffe2d23d3804da2becbbe5de2f8e8c2836d66b0223b414129a9"}
+        ],
+        "source_attribution": {
+          "original_title": "Chair Damask Purplegold",
+          "creator": "Eric Chadwick",
+          "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ChairDamaskPurplegold",
+          "license_id": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      },
+      "source_attribution": {
+        "original_title": "Chair Damask Purplegold",
+        "creator": "© 2021 Wayfair; models and textures by Eric Chadwick",
+        "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ChairDamaskPurplegold",
+        "license_id": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode"
+      }
+    },
+    {
+      "match": {
+        "work_id": "8c2c3ce0-a3a3-4158-8521-355743fffbaa",
+        "category": "decor",
+        "support": "asset",
+        "artifacts": [
+          {"kind": "model", "sha256": "66c4261fc0f5fe77f11a4f457b61774e5c7f43f9a382b49720cef0e128738416"},
+          {"kind": "thumbnail", "sha256": "9dc61bf2ac14b711a7731af8e5ddc9e350c05acfcf4b1775eb6c33c4217db843"}
+        ],
+        "source_attribution": {
+          "original_title": "Glass Broken Window",
+          "creator": "Eric Chadwick",
+          "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassBrokenWindow",
+          "license_id": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode"
+        }
+      },
+      "source_attribution": {
+        "original_title": "Glass Broken Window",
+        "creator": "© 2023 Wayfair; entire asset by Eric Chadwick",
+        "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassBrokenWindow",
+        "license_id": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode"
+      }
+    }
+  ]
+}
