@@ -51,6 +51,7 @@ func (c *seedClient) hasWork(ctx context.Context, example preparedExample) (bool
 	if err != nil {
 		return false, err
 	}
+	matches := 0
 	for _, item := range items {
 		if item.Title != example.title {
 			continue
@@ -58,10 +59,13 @@ func (c *seedClient) hasWork(ctx context.Context, example preparedExample) (bool
 		detail, err := c.get(ctx, item.WorkID)
 		metadataMatches := example.category == "" || (detail.Category == example.category && detail.Support == "editable")
 		if err == nil && metadataMatches && detail.Description == example.description && detail.hasDigests(example.projectSHA, example.thumbnailSHA) {
-			return true, nil
+			matches++
 		}
 	}
-	return false, nil
+	if matches > 1 {
+		return false, errors.New("multiple exact project works found")
+	}
+	return matches == 1, nil
 }
 
 func (c *seedClient) hasCuratedWork(ctx context.Context, item preparedCurated) (bool, error) {
