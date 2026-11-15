@@ -19,14 +19,16 @@ import (
 )
 
 type preparedExample struct {
-	slug          string
-	title         string
-	description   string
-	formatVersion int
-	project       []byte
-	thumbnail     []byte
-	projectSHA    string
-	thumbnailSHA  string
+	slug                     string
+	title                    string
+	description              string
+	formatVersion            int
+	project                  []byte
+	thumbnail                []byte
+	projectSHA               string
+	thumbnailSHA             string
+	category                 string
+	verifyPublishIdempotency bool
 }
 
 func prepareExample(ctx context.Context, directory string) (preparedExample, error) {

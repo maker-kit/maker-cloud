@@ -172,6 +172,21 @@ go run ./cmd/community-seed
 
 重复运行会按标题、描述和两类产物摘要识别已导入版本，不重复创建 Work。
 
+已由 maker-desktop SDK 导出的单个工程包使用 handoff JSON 入库，避免重新压缩或重新渲染产物：
+
+```sh
+cd ../services/community
+COMMUNITY_SEED_PACKAGE_HANDOFF='/path/to/handoff.json' \
+COMMUNITY_SEED_USER_NAME='<dev seed account>' \
+COMMUNITY_SEED_USER_PASSWORD='<temporary password>' \
+go run ./cmd/community-seed
+```
+
+该入口只接受精确的 `project(application/zip, format_version>0) + thumbnail(image/png)`；发布前会核对
+handoff 大小与 SHA-256、ZIP 路径安全、manifest 版本/标题、scene、全部内容寻址 asset、内嵌 canonical
+cover 与外部 PNG。发布固定为 `category=furniture`，并用同一组对象引用重复调用 `work.publish`，只有两次
+返回相同 Work ID 才成功。只读复核可追加 `COMMUNITY_SEED_VERIFY_ONLY=1`。
+
 ### 导入精选灵感物料
 
 `services/community/seed/curated-v1/` 是与代码解耦的精选物料包。每条都保留逐资产来源、作者、

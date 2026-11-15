@@ -56,7 +56,8 @@ func (c *seedClient) hasWork(ctx context.Context, example preparedExample) (bool
 			continue
 		}
 		detail, err := c.get(ctx, item.WorkID)
-		if err == nil && detail.Description == example.description && detail.hasDigests(example.projectSHA, example.thumbnailSHA) {
+		metadataMatches := example.category == "" || (detail.Category == example.category && detail.Support == "editable")
+		if err == nil && metadataMatches && detail.Description == example.description && detail.hasDigests(example.projectSHA, example.thumbnailSHA) {
 			return true, nil
 		}
 	}
@@ -190,17 +191,33 @@ func (c *seedClient) publish(ctx context.Context, example preparedExample) (stri
 		return "", err
 	}
 	clientID := uuid.NewSHA1(uuid.NameSpaceURL, []byte("cavo-community-seed:"+contentID(example))).String()
-	result, err := c.session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "work.publish",
-		Arguments: map[string]any{
-			"token": c.token, "client_publish_id": clientID,
-			"title": example.title, "description": example.description,
-			"artifacts": []map[string]any{
-				{"url": "cavo-object:" + project, "kind": "project", "mime_type": "application/zip", "sha256": example.projectSHA, "size_bytes": len(example.project), "format_version": example.formatVersion},
-				{"url": "cavo-object:" + thumbnail, "kind": "thumbnail", "mime_type": "image/png", "sha256": example.thumbnailSHA, "size_bytes": len(example.thumbnail)},
-			},
+	arguments := map[string]any{
+		"token": c.token, "client_publish_id": clientID,
+		"title": example.title, "description": example.description,
+		"artifacts": []map[string]any{
+			{"url": "cavo-object:" + project, "kind": "project", "mime_type": "application/zip", "sha256": example.projectSHA, "size_bytes": len(example.project), "format_version": example.formatVersion},
+			{"url": "cavo-object:" + thumbnail, "kind": "thumbnail", "mime_type": "image/png", "sha256": example.thumbnailSHA, "size_bytes": len(example.thumbnail)},
 		},
-	})
+	}
+	if example.category != "" {
+		arguments["category"] = example.category
+	}
+	workID, err := c.callPublish(ctx, arguments)
+	if err != nil {
+		return "", err
+	}
+	if example.verifyPublishIdempotency {
+		repeatedID, err := c.callPublish(ctx, arguments)
+		if err != nil || repeatedID != workID {
+			return "", errors.New("work.publish idempotency verification failed")
+		}
+	}
+	c.works = append(c.works, workSummary{WorkID: workID, Title: example.title})
+	return workID, nil
+}
+
+func (c *seedClient) callPublish(ctx context.Context, arguments map[string]any) (string, error) {
+	result, err := c.session.CallTool(ctx, &mcp.CallToolParams{Name: "work.publish", Arguments: arguments})
 	if err != nil || result.IsError {
 		return "", errors.New("work.publish failed")
 	}
@@ -210,7 +227,6 @@ func (c *seedClient) publish(ctx context.Context, example preparedExample) (stri
 	if err := decodeStructured(result, &output); err != nil || output.WorkID == "" {
 		return "", errors.New("work.publish returned invalid output")
 	}
-	c.works = append(c.works, workSummary{WorkID: output.WorkID, Title: example.title})
 	return output.WorkID, nil
 }
 

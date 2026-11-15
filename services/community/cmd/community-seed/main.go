@@ -15,6 +15,7 @@ import (
 
 type settings struct {
 	examplesRoot       string
+	packageHandoff     string
 	curatedFile        string
 	curated3DFile      string
 	curated3DAssetRoot string
@@ -72,11 +73,23 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("prepare curated 3D manifest: %w", err)
 		}
 	}
-	if len(directories) == 0 && len(curated) == 0 && len(curated3D) == 0 && !cfg.auditOnly {
+	var exactPackage *preparedExample
+	if cfg.packageHandoff != "" {
+		prepared, err := preparePackageHandoff(cfg.packageHandoff)
+		if err != nil {
+			return fmt.Errorf("prepare package handoff: %w", err)
+		}
+		exactPackage = &prepared
+	}
+	if len(directories) == 0 && exactPackage == nil && len(curated) == 0 && len(curated3D) == 0 && !cfg.auditOnly {
 		return errors.New("seed input contains no projects or curated items")
 	}
 	if cfg.dryRun {
-		fmt.Printf("community-seed: validated projects=%d curated=%d curated_3d=%d\n", len(directories), len(curated), len(curated3D))
+		packages := 0
+		if exactPackage != nil {
+			packages = 1
+		}
+		fmt.Printf("community-seed: validated projects=%d packages=%d curated=%d curated_3d=%d\n", len(directories), packages, len(curated), len(curated3D))
 		return nil
 	}
 
@@ -92,6 +105,27 @@ func run(ctx context.Context) error {
 	defer client.Close()
 	if cfg.auditOnly {
 		return client.printAudit(ctx)
+	}
+	if exactPackage != nil {
+		exists, err := client.hasWork(ctx, *exactPackage)
+		if err != nil {
+			return fmt.Errorf("check %s: %w", exactPackage.slug, err)
+		}
+		if exists {
+			verb := "already present"
+			if cfg.verifyOnly {
+				verb = "verified"
+			}
+			fmt.Printf("community-seed: %s %s\n", exactPackage.slug, verb)
+		} else if cfg.verifyOnly {
+			return fmt.Errorf("verify %s: work is missing", exactPackage.slug)
+		} else {
+			workID, err := client.publish(ctx, *exactPackage)
+			if err != nil {
+				return fmt.Errorf("publish %s: %w", exactPackage.slug, err)
+			}
+			fmt.Printf("community-seed: %s -> %s (idempotency verified)\n", exactPackage.slug, workID)
+		}
 	}
 	for _, directory := range directories {
 		result, err := prepareExample(ctx, directory)
@@ -169,6 +203,7 @@ func run(ctx context.Context) error {
 func loadSettings(ctx context.Context) (settings, error) {
 	result := settings{
 		examplesRoot:       os.Getenv("COMMUNITY_SEED_EXAMPLES_ROOT"),
+		packageHandoff:     os.Getenv("COMMUNITY_SEED_PACKAGE_HANDOFF"),
 		curatedFile:        os.Getenv("COMMUNITY_SEED_CURATED_MANIFEST"),
 		curated3DFile:      os.Getenv("COMMUNITY_SEED_3D_MANIFEST"),
 		curated3DAssetRoot: os.Getenv("COMMUNITY_SEED_3D_ASSET_ROOT"),
@@ -183,8 +218,8 @@ func loadSettings(ctx context.Context) (settings, error) {
 		auditOnly:          os.Getenv("COMMUNITY_SEED_AUDIT_ONLY") == "1",
 		verifyOnly:         os.Getenv("COMMUNITY_SEED_VERIFY_ONLY") == "1",
 	}
-	if result.examplesRoot == "" && result.curatedFile == "" && result.curated3DFile == "" && !result.auditOnly {
-		return settings{}, errors.New("provide COMMUNITY_SEED_EXAMPLES_ROOT, COMMUNITY_SEED_CURATED_MANIFEST, or COMMUNITY_SEED_3D_MANIFEST")
+	if result.examplesRoot == "" && result.packageHandoff == "" && result.curatedFile == "" && result.curated3DFile == "" && !result.auditOnly {
+		return settings{}, errors.New("provide COMMUNITY_SEED_EXAMPLES_ROOT, COMMUNITY_SEED_PACKAGE_HANDOFF, COMMUNITY_SEED_CURATED_MANIFEST, or COMMUNITY_SEED_3D_MANIFEST")
 	}
 	return result, nil
 }
