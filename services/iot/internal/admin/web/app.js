@@ -1,215 +1,582 @@
-const $ = (selector) => document.querySelector(selector);
+(() => {
+  "use strict";
 
-const state = { snapshot: null };
+  const $ = (selector) => document.querySelector(selector);
+  const appearanceKey = "cavo-cloud-admin-appearance-v1";
+  const validThemes = new Set(["light", "dark"]);
+  const validPalettes = new Set(["tiffany", "pine", "cabernet", "orange"]);
 
-function textCell(value, className = "") {
-  const cell = document.createElement("td");
-  cell.textContent = value ?? "—";
-  if (className) cell.className = className;
-  return cell;
-}
+  const state = {
+    view: "bindings",
+    query: "",
+    offset: 0,
+    limit: 25,
+    claimState: "",
+    presence: "",
+    provisioningState: "",
+    page: null,
+    controller: null,
+    focusOrigin: null,
+  };
 
-function emptyRow(columns, message) {
-  const row = document.createElement("tr");
-  const cell = textCell(message, "empty");
-  cell.colSpan = columns;
-  row.append(cell);
-  return row;
-}
+  const views = {
+    users: {
+      title: "用户",
+      description: "查看 User 服务公开提供的账号资料。",
+      endpoint: "./api/users",
+      placeholder: "搜索账号、显示名称或用户 ID",
+    },
+    devices: {
+      title: "设备",
+      description: "查看真实 onboarding 设备、认领与在线状态。",
+      endpoint: "./api/onboarding/devices",
+      placeholder: "搜索设备名称、设备 ID、用户或 App ID",
+    },
+    bindings: {
+      title: "绑定关系",
+      description: "查看 JWT claim 建立的真实用户设备关系。",
+      endpoint: "./api/onboarding/bindings",
+      placeholder: "搜索用户、设备名称或 ID",
+    },
+  };
 
-function formatTime(seconds) {
-  if (!seconds) return "—";
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium", timeStyle: "short"
-  }).format(new Date(seconds * 1000));
-}
-
-function direction(value) {
-  const span = document.createElement("span");
-  span.className = value ? "yes" : "no";
-  span.textContent = value ? "允许" : "禁止";
-  return span;
-}
-
-function renderTable(selector, rows, columns, emptyMessage, makeRow) {
-  const body = $(selector);
-  body.replaceChildren();
-  if (!rows.length) {
-    body.append(emptyRow(columns, emptyMessage));
-    return;
+  class RequestError extends Error {
+    constructor(message, status) {
+      super(message);
+      this.status = status;
+    }
   }
-  rows.forEach((item) => body.append(makeRow(item)));
-}
 
-function render(snapshot) {
-  state.snapshot = snapshot;
-  $("#owner-id").textContent = snapshot.owner_id;
-  $("#identity-note").textContent = snapshot.identity_note;
-  $("#device-count").textContent = String(snapshot.devices.length).padStart(2, "0");
-  $("#app-count").textContent = String(snapshot.apps.length).padStart(2, "0");
-  $("#grant-count").textContent = String(snapshot.grants.length).padStart(2, "0");
-
-  const source = $("#user-source");
-  source.className = `badge ${snapshot.user_source.status}`;
-  const sourceLabels = { ready: "已连接", empty: "已连接 / 空", unavailable: "未连接" };
-  source.textContent = sourceLabels[snapshot.user_source.status] || snapshot.user_source.status;
-  $("#identity-note").textContent += ` ${snapshot.user_source.message}`;
-
-  renderTable("#users-body", snapshot.users, 3, snapshot.user_source.message, (user) => {
-    const row = document.createElement("tr");
-    row.append(textCell(user.user_id), textCell(user.name), textCell(user.display_name || "—"));
-    return row;
-  });
-
-  renderTable("#devices-body", snapshot.devices, 4, "demo-owner 当前没有设备。", (device) => {
-    const row = document.createElement("tr");
-    row.append(textCell(device.device_id), textCell(device.owner_id), textCell(device.status), textCell(formatTime(device.updated_at)));
-    return row;
-  });
-
-  renderTable("#apps-body", snapshot.apps, 4, "demo-owner 当前没有 App。", (app) => {
-    const row = document.createElement("tr");
-    row.append(textCell(app.app_id), textCell(app.owner_id), textCell(app.status), textCell(formatTime(app.updated_at)));
-    return row;
-  });
-
-  renderTable("#grants-body", snapshot.grants, 5, "当前没有 App ↔ 设备授权。", (grant) => {
-    const row = document.createElement("tr");
-    row.append(textCell(grant.app_id), textCell(grant.device_id));
-    const appToDevice = document.createElement("td");
-    appToDevice.append(direction(grant.app_to_device));
-    const deviceToApp = document.createElement("td");
-    deviceToApp.append(direction(grant.device_to_app));
-    const actions = document.createElement("td");
-    const revoke = document.createElement("button");
-    revoke.type = "button";
-    revoke.className = "danger";
-    revoke.textContent = "撤销双向授权";
-    revoke.addEventListener("click", () => revokeGrant(grant));
-    actions.append(revoke);
-    row.append(appToDevice, deviceToApp, actions);
-    return row;
-  });
-
-  fillSelect('#put-grant select[name="app_id"]', snapshot.apps, "app_id", "没有可用 App");
-  fillSelect('#put-grant select[name="device_id"]', snapshot.devices, "device_id", "没有已绑定设备");
-}
-
-function fillSelect(selector, items, key, emptyMessage) {
-  const select = $(selector);
-  const previous = select.value;
-  select.replaceChildren();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = items.length ? "请选择" : emptyMessage;
-  select.append(placeholder);
-  items.forEach((item) => {
-    const option = document.createElement("option");
-    option.value = item[key];
-    option.textContent = item[key];
-    select.append(option);
-  });
-  if (items.some((item) => item[key] === previous)) select.value = previous;
-}
-
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: options.body ? { "Content-Type": "application/json" } : undefined
-  });
-  if (response.ok) return response.status === 204 ? null : response.json();
-  let message = `请求失败（HTTP ${response.status}）`;
-  try {
-    const body = await response.json();
-    message = body.error?.message || message;
-  } catch (_) {}
-  throw new Error(message);
-}
-
-async function load() {
-  const notice = $("#system-state");
-  notice.className = "notice loading";
-  notice.querySelector("strong").textContent = "正在读取真实服务数据";
-  notice.querySelector("p").textContent = "不会填充示例数据。";
-  $("#refresh").disabled = true;
-  try {
-    const snapshot = await request("./api/snapshot");
-    render(snapshot);
-    notice.className = "notice";
-    notice.querySelector("strong").textContent = "IoT 服务已连接";
-    notice.querySelector("p").textContent = `所有写入固定为 ${snapshot.owner_id}；账号身份映射尚未接通。`;
-  } catch (error) {
-    notice.className = "notice error";
-    notice.querySelector("strong").textContent = "服务不可达";
-    notice.querySelector("p").textContent = error.message;
-  } finally {
-    $("#refresh").disabled = false;
+  function element(tag, value = "", className = "") {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    if (className) node.className = className;
+    return node;
   }
-}
 
-let toastTimer;
-function toast(message, isError = false) {
-  const node = $("#action-status");
-  node.textContent = message;
-  node.className = `toast show${isError ? " error" : ""}`;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { node.className = "toast"; }, 4200);
-}
-
-async function withSubmit(form, action) {
-  const button = form.querySelector('button[type="submit"]');
-  button.disabled = true;
-  try {
-    await action();
-    await load();
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    button.disabled = false;
+  function cell(content) {
+    const node = document.createElement("td");
+    if (content instanceof Node) node.append(content);
+    else node.textContent = content ?? "未提供";
+    return node;
   }
-}
 
-$("#bind-device").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  withSubmit(form, async () => {
-    const deviceId = new FormData(form).get("device_id").trim();
-    await request("./api/devices", { method: "POST", body: JSON.stringify({ device_id: deviceId }) });
-    form.reset();
-    toast(`设备 ${deviceId} 已绑定到 demo-owner。`);
-  });
-});
+  function entity(name, id, kind, onOpen) {
+    const wrap = element("div", "", "entity");
+    const avatar = element("span", kind === "user" ? initial(name) : "◇", "avatar");
+    const content = document.createElement("div");
+    const button = element("button", name, "entity-link");
+    button.type = "button";
+    button.addEventListener("click", (event) => onOpen(event.currentTarget));
+    content.append(button);
+    if (id) content.append(element("small", id, "mono muted"));
+    wrap.append(avatar, content);
+    return wrap;
+  }
 
-$("#put-grant").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  withSubmit(form, async () => {
-    const data = new FormData(form);
-    const appId = data.get("app_id");
-    const deviceId = data.get("device_id");
-    const payload = {
-      app_to_device: data.has("app_to_device"),
-      device_to_app: data.has("device_to_app")
-    };
-    if (!payload.app_to_device && !payload.device_to_app) throw new Error("至少选择一个授权方向。");
-    await request(`./api/grants/${encodeURIComponent(appId)}/${encodeURIComponent(deviceId)}`, {
-      method: "PUT", body: JSON.stringify(payload)
+  function initial(value) {
+    return Array.from(value || "?")[0] || "?";
+  }
+
+  function formatTime(value) {
+    if (!value) return "未提供";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "未提供";
+    return new Intl.DateTimeFormat("zh-CN", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+  }
+
+  function claimLabel(value) {
+    return {
+      unclaimed: "未绑定",
+      pending: "绑定待完成",
+      ready: "已绑定",
+    }[value] || "状态未知";
+  }
+
+  function provisioningLabel(value) {
+    return {
+      pending: "开通中",
+      ready: "已就绪",
+      failed: "开通失败",
+    }[value] || "状态未知";
+  }
+
+  function presenceLabel(value) {
+    return { online: "在线", offline: "离线" }[value] || "未知";
+  }
+
+  function pill(value, label) {
+    return element("span", label, `pill ${value || "unknown"}`);
+  }
+
+  function presence(value) {
+    return element("span", presenceLabel(value), `presence ${value || "unknown"}`);
+  }
+
+  function readAppearance() {
+    const appearance = { theme: "light", palette: "tiffany" };
+    try {
+      const saved = JSON.parse(localStorage.getItem(appearanceKey));
+      if (validThemes.has(saved?.theme)) appearance.theme = saved.theme;
+      if (validPalettes.has(saved?.palette)) appearance.palette = saved.palette;
+    } catch (_) {
+      // Storage is optional; the admin data never enters localStorage.
+    }
+    return appearance;
+  }
+
+  function applyAppearance(appearance, save = false) {
+    document.body.dataset.theme = appearance.theme;
+    document.body.dataset.palette = appearance.palette;
+    $("#theme").value = appearance.theme;
+    $("#palette").value = appearance.palette;
+    if (!save) return;
+    try {
+      localStorage.setItem(appearanceKey, JSON.stringify(appearance));
+      $("#appearance-note").textContent = "已在本机记住外观选择。";
+    } catch (_) {
+      $("#appearance-note").textContent = "浏览器未允许保存，本次页面仍可使用。";
+    }
+  }
+
+  async function requestJSON(path, options = {}) {
+    const response = await fetch(path, {
+      ...options,
+      headers: { Accept: "application/json", ...(options.headers || {}) },
     });
-    toast(`${appId} ↔ ${deviceId} 的授权已保存。`);
-  });
-});
-
-async function revokeGrant(grant) {
-  const label = `${grant.app_id} ↔ ${grant.device_id}`;
-  if (!window.confirm(`确认撤销 ${label} 的全部方向授权？`)) return;
-  try {
-    await request(`./api/grants/${encodeURIComponent(grant.app_id)}/${encodeURIComponent(grant.device_id)}`, { method: "DELETE" });
-    toast(`${label} 的授权已撤销。`);
-    await load();
-  } catch (error) {
-    toast(error.message, true);
+    if (response.ok) return response.json();
+    let message = `请求失败（HTTP ${response.status}）`;
+    try {
+      const body = await response.json();
+      message = body.error?.message || message;
+    } catch (_) {
+      // Preserve the HTTP status fallback for non-JSON failures.
+    }
+    throw new RequestError(message, response.status);
   }
-}
 
-$("#refresh").addEventListener("click", load);
-load();
+  function pageURL() {
+    const config = views[state.view];
+    const url = new URL(config.endpoint, window.location.href);
+    url.searchParams.set("offset", String(state.offset));
+    url.searchParams.set("limit", String(state.limit));
+    if (state.query) url.searchParams.set("q", state.query);
+    if (state.view === "devices") {
+      if (state.claimState) url.searchParams.set("claim_state", state.claimState);
+      if (state.presence) url.searchParams.set("presence", state.presence);
+      if (state.provisioningState) url.searchParams.set("provisioning_state", state.provisioningState);
+    }
+    if (state.view === "bindings" && state.claimState) {
+      url.searchParams.set("claim_state", state.claimState);
+    }
+    return url;
+  }
+
+  async function loadPage() {
+    state.controller?.abort();
+    const controller = new AbortController();
+    state.controller = controller;
+    renderState("loading");
+    $("#refresh").disabled = true;
+    try {
+      const page = await requestJSON(pageURL(), { signal: controller.signal });
+      if (controller !== state.controller) return;
+      if (state.offset > 0 && page.items.length === 0) {
+        state.offset = Math.max(0, state.offset - state.limit);
+        await loadPage();
+        return;
+      }
+      state.page = page;
+      renderPage();
+    } catch (error) {
+      if (error.name !== "AbortError" && controller === state.controller) {
+        renderState("error", error.message);
+      }
+    } finally {
+      if (controller === state.controller) $("#refresh").disabled = false;
+    }
+  }
+
+  function renderState(kind, message = "") {
+    $("#data-table").hidden = true;
+    $("#list-state").hidden = false;
+    $("#result-count").textContent = "";
+    $("#range-label").textContent = "";
+    $("#previous").disabled = true;
+    $("#next").disabled = true;
+    $("#page-size").disabled = kind === "loading";
+    const group = document.createElement("div");
+    if (kind === "loading") {
+      group.append(
+        element("span", "V", "loading-mark"),
+        element("h2", `正在加载${views[state.view].title}`),
+        element("p", "正在读取真实服务数据，请稍候。"),
+      );
+    } else if (kind === "error") {
+      group.append(
+        element("span", "!", "state-icon"),
+        element("h2", `暂时无法读取${views[state.view].title}`),
+        element("p", message || "查询失败，请重试。原有筛选条件会保留。"),
+      );
+      const retry = element("button", "重试");
+      retry.type = "button";
+      retry.addEventListener("click", loadPage);
+      group.append(retry);
+    } else {
+      group.append(
+        element("span", "—", "state-icon"),
+        element("h2", hasFilters() ? "没有匹配结果" : `暂无${views[state.view].title}`),
+        element("p", hasFilters() ? "调整关键词或筛选条件后再试。" : "服务已连接，当前没有记录。"),
+      );
+      if (hasFilters()) {
+        const clear = element("button", "清除筛选");
+        clear.type = "button";
+        clear.addEventListener("click", clearFilters);
+        group.append(clear);
+      }
+    }
+    $("#list-state").replaceChildren(group);
+  }
+
+  function renderPage() {
+    const items = state.page?.items || [];
+    if (!items.length) {
+      renderState("empty");
+      $("#page-label").textContent = "第 1 页";
+      return;
+    }
+
+    $("#list-state").hidden = true;
+    $("#data-table").hidden = false;
+    renderHead();
+    $("#table-body").replaceChildren(...items.map(renderRow));
+
+    const start = state.page.offset + 1;
+    const end = state.page.offset + items.length;
+    $("#result-count").textContent = `本页 ${items.length} 条${state.page.has_more ? " · 还有更多" : ""}`;
+    $("#range-label").textContent = `${start}–${end} 条`;
+    $("#page-label").textContent = `第 ${Math.floor(state.page.offset / state.page.limit) + 1} 页`;
+    $("#previous").disabled = state.page.offset === 0;
+    $("#next").disabled = !state.page.has_more;
+    $("#page-size").disabled = false;
+  }
+
+  function renderHead() {
+    const labels = {
+      users: ["用户", "账号名称", "用户 ID", ""],
+      devices: ["设备", "所属用户", "绑定状态", "在线状态", "最近在线", ""],
+      bindings: ["用户", "设备", "绑定状态", "在线状态", "绑定时间", ""],
+    }[state.view];
+    $("#table-head").replaceChildren(...labels.map((label) => {
+      const node = element("th", label);
+      node.scope = "col";
+      if (!label) node.append(element("span", "查看详情", "sr-only"));
+      return node;
+    }));
+  }
+
+  function renderRow(record) {
+    const row = document.createElement("tr");
+    const open = (trigger) => showDetail(record, trigger);
+    if (state.view === "users") {
+      const label = record.display_name || record.name || "未命名用户";
+      row.append(
+        cell(entity(label, "", "user", open)),
+        cell(element("span", record.name || "未提供", "copyable")),
+        cell(element("span", record.user_id, "mono")),
+      );
+    } else if (state.view === "devices") {
+      row.append(
+        cell(entity(record.device_name || "未命名设备", record.device_id, "device", open)),
+        cell(record.owner_user_id ? element("span", record.owner_user_id, "mono") : element("span", "尚未绑定", "muted")),
+        cell(pill(record.claim_state, claimLabel(record.claim_state))),
+        cell(presence(record.presence)),
+        cell(record.last_seen ? element("time", formatTime(record.last_seen)) : element("span", "未提供", "muted")),
+      );
+    } else {
+      row.append(
+        cell(entity(record.user_id, "", "user", open)),
+        cell(entity(record.device_name || "未命名设备", record.device_id, "device", open)),
+        cell(pill(record.claim_state, claimLabel(record.claim_state))),
+        cell(presence(record.presence)),
+        cell(element("span", "未提供", "muted")),
+      );
+    }
+    const action = element("button", "→", "row-action");
+    action.type = "button";
+    action.setAttribute("aria-label", `查看 ${record.device_name || record.display_name || record.user_id} 详情`);
+    action.setAttribute("aria-haspopup", "dialog");
+    action.addEventListener("click", (event) => open(event.currentTarget));
+    row.append(cell(action));
+    return row;
+  }
+
+  function hasFilters() {
+    return Boolean(state.query || state.claimState || state.presence || state.provisioningState);
+  }
+
+  function clearFilters() {
+    state.query = "";
+    state.claimState = "";
+    state.presence = "";
+    state.provisioningState = "";
+    state.offset = 0;
+    $("#search").value = "";
+    $("#clear-search").hidden = true;
+    $("#claim-filter").value = "";
+    $("#presence-filter").value = "";
+    $("#provisioning-filter").value = "";
+    loadPage();
+  }
+
+  function configureView() {
+    const config = views[state.view];
+    $("#page-title").textContent = config.title;
+    $("#page-description").textContent = config.description;
+    $("#table-caption").textContent = `${config.title}列表`;
+    $("#search").placeholder = config.placeholder;
+    $("#claim-filter-label").hidden = state.view === "users";
+    $("#presence-filter-label").hidden = state.view !== "devices";
+    $("#provisioning-filter-label").hidden = state.view !== "devices";
+    const claimOptions = state.view === "devices"
+      ? [["", "全部状态"], ["unclaimed", "未绑定"], ["pending", "绑定待完成"], ["ready", "已绑定"]]
+      : [["", "全部状态"], ["pending", "绑定待完成"], ["ready", "已绑定"]];
+    $("#claim-filter").replaceChildren(...claimOptions.map(([value, label]) => {
+      const option = element("option", label);
+      option.value = value;
+      return option;
+    }));
+    $("#claim-filter").value = state.claimState;
+    $("#presence-filter").value = state.presence;
+    $("#provisioning-filter").value = state.provisioningState;
+    document.querySelectorAll("[data-view]").forEach((button) => {
+      if (button.dataset.view === state.view) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+  }
+
+  function navigate(view, query = "") {
+    if (!views[view]) return;
+    state.view = view;
+    state.query = query;
+    state.offset = 0;
+    state.claimState = "";
+    state.presence = "";
+    state.provisioningState = "";
+    $("#search").value = query;
+    $("#clear-search").hidden = !query;
+    configureView();
+    $("#list-scroll").scrollTop = 0;
+    loadPage();
+  }
+
+  function detailIdentity(name, id, kind) {
+    const section = element("section", "", "detail-identity");
+    section.append(
+      element("span", kind === "user" ? initial(name) : "◇", "avatar"),
+      element("strong", name),
+      element("p", id, "mono muted"),
+    );
+    return section;
+  }
+
+  function fields(items) {
+    const list = document.createElement("dl");
+    items.forEach(([label, value, mono = false]) => {
+      list.append(element("dt", label), element("dd", value || "未提供", mono ? "mono" : ""));
+    });
+    return list;
+  }
+
+  async function showDetail(record, trigger) {
+    state.focusOrigin = trigger;
+    const dialog = $("#detail");
+    const body = $("#detail-content");
+    $("#detail-title").textContent = `${views[state.view].title}详情`;
+    body.replaceChildren(element("div", "正在读取详情…", "state muted"));
+    dialog.showModal();
+    $("#detail-close").focus();
+
+    try {
+      if (state.view === "users") {
+        const user = await requestJSON(`./api/users/${encodeURIComponent(record.user_id)}`);
+        renderUserDetail(user);
+      } else if (state.view === "devices") {
+        const device = await requestJSON(`./api/onboarding/devices/${encodeURIComponent(record.device_id)}`);
+        renderDeviceDetail(device);
+      } else {
+        const binding = await requestJSON(`./api/onboarding/bindings/${encodeURIComponent(record.device_id)}`);
+        let user = null;
+        try {
+          user = await requestJSON(`./api/users/${encodeURIComponent(binding.user_id)}`);
+        } catch (_) {
+          // The binding is authoritative even when public user data is unavailable.
+        }
+        renderBindingDetail(binding, user);
+      }
+    } catch (error) {
+      body.replaceChildren(
+        element("span", "!", "state-icon"),
+        element("h3", "无法读取详情", "detail-section"),
+        element("p", error.message, "detail-note"),
+      );
+    }
+  }
+
+  function renderUserDetail(user) {
+    const name = user.display_name || user.name || "未命名用户";
+    const body = $("#detail-content");
+    body.replaceChildren(
+      detailIdentity(name, user.user_id, "user"),
+      fields([
+        ["显示名称", user.display_name],
+        ["账号名称", user.name],
+        ["用户 ID", user.user_id, true],
+      ]),
+    );
+    const link = element("button", "查看绑定关系 →", "detail-link");
+    link.type = "button";
+    link.addEventListener("click", () => {
+      closeDetail();
+      navigate("bindings", user.user_id);
+    });
+    body.append(link);
+  }
+
+  function renderDeviceDetail(device) {
+    const body = $("#detail-content");
+    body.replaceChildren(
+      detailIdentity(device.device_name || "未命名设备", device.device_id, "device"),
+      element("h3", "身份与归属", "detail-section"),
+      fields([
+        ["设备 ID", device.device_id, true],
+        ["设备名称", device.device_name],
+        ["用户 ID", device.owner_user_id || "尚未绑定", true],
+        ["App ID", device.app_id, true],
+        ["开通状态", provisioningLabel(device.provisioning_state)],
+        ["绑定状态", claimLabel(device.claim_state)],
+      ]),
+      element("h3", "连接状态", "detail-section"),
+      fields([
+        ["设备在线", presenceLabel(device.presence)],
+        ["最近在线", formatTime(device.last_seen)],
+        ["创建时间", formatTime(device.created_at)],
+        ["更新时间", formatTime(device.updated_at)],
+      ]),
+      element("p", "在线状态来自 presence；设备离线不会解除用户绑定。", "detail-note"),
+    );
+  }
+
+  function renderBindingDetail(binding, user) {
+    const userName = user?.display_name || user?.name || "用户资料暂缺";
+    const body = $("#detail-content");
+    body.replaceChildren(
+      detailIdentity(binding.device_name || "未命名设备", binding.device_id, "device"),
+      element("h3", "用户与设备关系", "detail-section"),
+      fields([
+        ["用户名称", userName],
+        ["用户 ID", binding.user_id, true],
+        ["设备名称", binding.device_name],
+        ["设备 ID", binding.device_id, true],
+        ["App ID", binding.app_id, true],
+        ["绑定状态", claimLabel(binding.claim_state)],
+        ["绑定时间", "未提供"],
+      ]),
+      element("h3", "连接状态", "detail-section"),
+      fields([
+        ["设备在线", presenceLabel(binding.presence)],
+        ["最近在线", formatTime(binding.last_seen)],
+      ]),
+      element("p", "当前存储没有可靠的绑定时间，因此没有用设备创建、更新或 grant 时间代替。", "detail-note"),
+    );
+    if (!user) {
+      body.append(element("p", "用户资料暂时无法读取；绑定关系仍按原 user_id 完整保留。", "detail-note"));
+    }
+  }
+
+  function closeDetail() {
+    $("#detail").close();
+  }
+
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    button.addEventListener("click", () => navigate(button.dataset.view));
+  });
+
+  $("#search-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    state.query = $("#search").value.trim();
+    state.offset = 0;
+    $("#clear-search").hidden = !state.query;
+    loadPage();
+  });
+
+  $("#search").addEventListener("input", () => {
+    $("#clear-search").hidden = !$("#search").value;
+  });
+
+  $("#clear-search").addEventListener("click", () => {
+    state.query = "";
+    state.offset = 0;
+    $("#search").value = "";
+    $("#clear-search").hidden = true;
+    loadPage();
+    $("#search").focus();
+  });
+
+  $("#claim-filter").addEventListener("change", (event) => {
+    state.claimState = event.target.value;
+    state.offset = 0;
+    loadPage();
+  });
+  $("#presence-filter").addEventListener("change", (event) => {
+    state.presence = event.target.value;
+    state.offset = 0;
+    loadPage();
+  });
+  $("#provisioning-filter").addEventListener("change", (event) => {
+    state.provisioningState = event.target.value;
+    state.offset = 0;
+    loadPage();
+  });
+  $("#page-size").addEventListener("change", (event) => {
+    state.limit = Number(event.target.value);
+    state.offset = 0;
+    loadPage();
+  });
+  $("#previous").addEventListener("click", () => {
+    state.offset = Math.max(0, state.offset - state.limit);
+    $("#list-scroll").scrollTop = 0;
+    loadPage();
+  });
+  $("#next").addEventListener("click", () => {
+    if (!state.page?.has_more) return;
+    state.offset = state.page.next_offset;
+    $("#list-scroll").scrollTop = 0;
+    loadPage();
+  });
+  $("#refresh").addEventListener("click", loadPage);
+  $("#detail-close").addEventListener("click", closeDetail);
+  $("#detail").addEventListener("close", () => {
+    if (state.focusOrigin?.isConnected) state.focusOrigin.focus();
+  });
+  $("#detail").addEventListener("click", (event) => {
+    if (event.target !== $("#detail")) return;
+    const bounds = $("#detail").getBoundingClientRect();
+    if (event.clientX < bounds.left) closeDetail();
+  });
+
+  const appearance = readAppearance();
+  applyAppearance(appearance);
+  [["theme", "theme"], ["palette", "palette"]].forEach(([id, key]) => {
+    $(`#${id}`).addEventListener("change", (event) => {
+      appearance[key] = event.target.value;
+      applyAppearance(appearance, true);
+    });
+  });
+
+  configureView();
+  loadPage();
+})();

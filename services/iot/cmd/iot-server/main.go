@@ -90,6 +90,7 @@ func run() error {
 	boundCloud := photo.NewBindingAwareCloud(cloud, photoService)
 
 	var deviceHTTP, deviceMCP http.Handler
+	var onboardingAdmin admin.OnboardingDirectory
 	if cfg.DeviceOnboardingEnabled {
 		deviceRepo, err := deviceclaim.OpenPostgres(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -117,6 +118,14 @@ func run() error {
 		}
 		deviceHTTP = deviceclaim.NewHTTPHandler(deviceService)
 		deviceMCP = deviceclaim.NewMCPHandler(deviceService)
+		if cfg.AdminEnabled {
+			readDirectory, err := admin.OpenPostgresOnboardingDirectory(ctx, cfg.DatabaseURL, cfg.DevicePresenceTTL)
+			if err != nil {
+				return err
+			}
+			defer readDirectory.Close()
+			onboardingAdmin = readDirectory
+		}
 	}
 
 	// —— 订阅云居中通配 topic：回调把实际 topic + 原始字节交给 Cloud_Core ——
@@ -141,7 +150,7 @@ func run() error {
 	if cfg.AdminUserMCPURL != "" {
 		users = userclient.NewMCPDirectory(cfg.AdminUserMCPURL)
 	}
-	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, photoHTTP, deviceHTTP, deviceMCP)
+	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, onboardingAdmin, photoHTTP, deviceHTTP, deviceMCP)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -293,10 +302,10 @@ func (c config) channelConfig() channel.MQTTConfig {
 	}
 }
 
-func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, photos, devices, deviceMCP http.Handler) http.Handler {
+func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, onboarding admin.OnboardingDirectory, photos, devices, deviceMCP http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	if enableAdmin {
-		adminService := admin.NewService(service, users)
+		adminService := admin.NewService(service, users, onboarding)
 		adminHTTP := admin.NewHTTPHandler(adminService)
 		mux.Handle("/admin/mcp", admin.NewMCPHandler(adminService))
 		mux.Handle("/admin", adminHTTP)

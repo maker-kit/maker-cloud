@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/iot-kit/sdk/cloud-sdk/core"
@@ -30,6 +31,75 @@ func NewHTTPHandler(service *Service) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, snapshot)
+	})
+	mux.HandleFunc("GET /admin/api/users", func(w http.ResponseWriter, r *http.Request) {
+		query, err := parseListQuery(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		page, err := service.ListUsers(r.Context(), query)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+	})
+	mux.HandleFunc("GET /admin/api/users/{user_id}", func(w http.ResponseWriter, r *http.Request) {
+		user, err := service.GetUser(r.Context(), r.PathValue("user_id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, user)
+	})
+	mux.HandleFunc("GET /admin/api/onboarding/devices", func(w http.ResponseWriter, r *http.Request) {
+		list, err := parseListQuery(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		page, err := service.ListOnboardingDevices(r.Context(), DeviceQuery{
+			ListQuery: list, ProvisioningState: r.URL.Query().Get("provisioning_state"),
+			ClaimState: r.URL.Query().Get("claim_state"), Presence: r.URL.Query().Get("presence"),
+		})
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+	})
+	mux.HandleFunc("GET /admin/api/onboarding/devices/{device_id}", func(w http.ResponseWriter, r *http.Request) {
+		device, err := service.GetOnboardingDevice(r.Context(), r.PathValue("device_id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, device)
+	})
+	mux.HandleFunc("GET /admin/api/onboarding/bindings", func(w http.ResponseWriter, r *http.Request) {
+		list, err := parseListQuery(r)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		page, err := service.ListDeviceBindings(r.Context(), BindingQuery{
+			ListQuery: list, UserID: r.URL.Query().Get("user_id"),
+			ClaimState: r.URL.Query().Get("claim_state"),
+		})
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+	})
+	mux.HandleFunc("GET /admin/api/onboarding/bindings/{device_id}", func(w http.ResponseWriter, r *http.Request) {
+		binding, err := service.GetDeviceBinding(r.Context(), r.PathValue("device_id"))
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, binding)
 	})
 	mux.HandleFunc("POST /admin/api/devices", func(w http.ResponseWriter, r *http.Request) {
 		if !allowSameOrigin(w, r) {
@@ -89,6 +159,28 @@ func NewHTTPHandler(service *Service) http.Handler {
 	return mux
 }
 
+func parseListQuery(r *http.Request) (ListQuery, error) {
+	query := ListQuery{Query: r.URL.Query().Get("q")}
+	var err error
+	if value := r.URL.Query().Get("offset"); value != "" {
+		query.Offset, err = strconv.Atoi(value)
+		if err != nil {
+			return ListQuery{}, core.ErrInvalidArgument
+		}
+	}
+	if value := r.URL.Query().Get("limit"); value != "" {
+		query.Limit, err = strconv.Atoi(value)
+		if err != nil {
+			return ListQuery{}, core.ErrInvalidArgument
+		}
+	}
+	query = normalizeListQuery(query)
+	if err := validateListQuery(query); err != nil {
+		return ListQuery{}, err
+	}
+	return query, nil
+}
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
@@ -126,9 +218,9 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	code := core.CodeOf(err)
 	switch code {
 	case core.CodeInvalidArgument:
-		writeError(w, http.StatusBadRequest, string(code), "对象标识或授权方向无效。")
+		writeError(w, http.StatusBadRequest, string(code), "请求参数无效。")
 	case core.CodeNotFound:
-		writeError(w, http.StatusNotFound, string(code), "对象不存在或不属于 demo-owner。")
+		writeError(w, http.StatusNotFound, string(code), "对象不存在或不可访问。")
 	case core.CodeConflict:
 		writeError(w, http.StatusConflict, string(code), "对象已绑定。")
 	case core.CodeForbidden:

@@ -51,6 +51,29 @@ type userDirectoryFake struct {
 	err   error
 }
 
+type onboardingDirectoryFake struct {
+	devices  OnboardingDevicePage
+	device   OnboardingDevice
+	bindings DeviceBindingPage
+	binding  DeviceBinding
+}
+
+func (f onboardingDirectoryFake) ListDevices(context.Context, DeviceQuery) (OnboardingDevicePage, error) {
+	return f.devices, nil
+}
+
+func (f onboardingDirectoryFake) GetDevice(context.Context, string) (OnboardingDevice, error) {
+	return f.device, nil
+}
+
+func (f onboardingDirectoryFake) ListBindings(context.Context, BindingQuery) (DeviceBindingPage, error) {
+	return f.bindings, nil
+}
+
+func (f onboardingDirectoryFake) GetBinding(context.Context, string) (DeviceBinding, error) {
+	return f.binding, nil
+}
+
 func (f userDirectoryFake) ListPublicUsers(context.Context) ([]PublicUser, error) {
 	return f.users, f.err
 }
@@ -109,5 +132,48 @@ func TestUnavailableUserDirectoryIsNotReportedAsEmpty(t *testing.T) {
 	}
 	if snapshot.UserSource.Status != "unavailable" || snapshot.UserSource.Status == "empty" {
 		t.Fatalf("source = %+v", snapshot.UserSource)
+	}
+}
+
+func TestUserDirectorySearchAndPaginationAreAppliedBeforeExposure(t *testing.T) {
+	service := NewService(&cloudFake{}, userDirectoryFake{users: []PublicUser{
+		{UserID: "user-a", Name: "alice", DisplayName: "Alice"},
+		{UserID: "user-b", Name: "bob", DisplayName: "Workshop"},
+		{UserID: "user-c", Name: "carol", DisplayName: "Alice Team"},
+	}})
+	page, err := service.ListUsers(t.Context(), ListQuery{Query: "ALICE", Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].UserID != "user-a" || !page.HasMore || page.NextOffset != 1 {
+		t.Fatalf("page = %+v", page)
+	}
+	page, err = service.ListUsers(t.Context(), ListQuery{Query: "alice", Offset: 1, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].UserID != "user-c" || page.HasMore || page.NextOffset != 0 {
+		t.Fatalf("second page = %+v", page)
+	}
+}
+
+func TestOnboardingReadsRemainSeparateFromLegacySnapshot(t *testing.T) {
+	device := OnboardingDevice{DeviceID: "real-device", OwnerUserID: "user-real", ClaimState: "ready"}
+	binding := DeviceBinding{DeviceID: device.DeviceID, UserID: device.OwnerUserID, ClaimState: "ready"}
+	service := NewService(&cloudFake{}, nil, onboardingDirectoryFake{
+		devices: OnboardingDevicePage{Items: []OnboardingDevice{device}, Limit: 25},
+		device:  device, bindings: DeviceBindingPage{Items: []DeviceBinding{binding}, Limit: 25}, binding: binding,
+	})
+	page, err := service.ListOnboardingDevices(t.Context(), DeviceQuery{})
+	if err != nil || len(page.Items) != 1 || page.Items[0].OwnerUserID != "user-real" {
+		t.Fatalf("devices = %+v, %v", page, err)
+	}
+	bindings, err := service.ListDeviceBindings(t.Context(), BindingQuery{})
+	if err != nil || len(bindings.Items) != 1 || bindings.Items[0].UserID != "user-real" {
+		t.Fatalf("bindings = %+v, %v", bindings, err)
+	}
+	snapshot, err := service.Snapshot(t.Context())
+	if err != nil || snapshot.IdentityLinked || len(snapshot.Devices) != 0 {
+		t.Fatalf("legacy snapshot = %+v, %v", snapshot, err)
 	}
 }

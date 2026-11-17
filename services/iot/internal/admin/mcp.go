@@ -28,6 +28,14 @@ type revokeGrantOutput struct {
 	Revoked bool `json:"revoked"`
 }
 
+type userIDInput struct {
+	UserID string `json:"user_id"`
+}
+
+type deviceIDInput struct {
+	DeviceID string `json:"device_id"`
+}
+
 func NewMCPHandler(service *Service) http.Handler {
 	server := newMCPServer(service)
 	return mcp.NewStreamableHTTPHandler(
@@ -49,6 +57,72 @@ func newMCPServer(service *Service) *mcp.Server {
 		out, err := service.Snapshot(ctx)
 		if err != nil {
 			return toolFailure[Snapshot](err)
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "admin.list_users",
+		Description: "分页筛选 User 服务公开账号目录，不返回任何凭据字段。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListQuery) (*mcp.CallToolResult, PublicUserPage, error) {
+		out, err := service.ListUsers(ctx, in)
+		if err != nil {
+			return toolFailure[PublicUserPage](err)
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "admin.get_user",
+		Description: "按 user_id 读取公开账号详情。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in userIDInput) (*mcp.CallToolResult, PublicUser, error) {
+		out, err := service.GetUser(ctx, in.UserID)
+		if err != nil {
+			return toolFailure[PublicUser](err)
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "admin.list_onboarding_devices",
+		Description: "分页筛选真实 onboarding 设备的安全状态投影。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in DeviceQuery) (*mcp.CallToolResult, OnboardingDevicePage, error) {
+		out, err := service.ListOnboardingDevices(ctx, in)
+		if err != nil {
+			return toolFailure[OnboardingDevicePage](err)
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "admin.get_onboarding_device",
+		Description: "按 device_id 读取真实 onboarding 设备详情。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deviceIDInput) (*mcp.CallToolResult, OnboardingDevice, error) {
+		out, err := service.GetOnboardingDevice(ctx, in.DeviceID)
+		if err != nil {
+			return toolFailure[OnboardingDevice](err)
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "admin.list_device_bindings",
+		Description: "分页筛选 JWT claim 建立的用户与设备绑定；不是 legacy grant。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in BindingQuery) (*mcp.CallToolResult, DeviceBindingPage, error) {
+		out, err := service.ListDeviceBindings(ctx, in)
+		if err != nil {
+			return toolFailure[DeviceBindingPage](err)
+		}
+		return nil, out, nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "admin.get_device_binding",
+		Description: "按 device_id 读取 JWT claim 建立的用户与设备绑定详情。",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deviceIDInput) (*mcp.CallToolResult, DeviceBinding, error) {
+		out, err := service.GetDeviceBinding(ctx, in.DeviceID)
+		if err != nil {
+			return toolFailure[DeviceBinding](err)
 		}
 		return nil, out, nil
 	})

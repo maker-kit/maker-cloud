@@ -6,6 +6,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/iot-kit/sdk/cloud-sdk/binding"
 	"github.com/iot-kit/sdk/cloud-sdk/core"
@@ -32,12 +33,17 @@ type UserDirectory interface {
 }
 
 type Service struct {
-	cloud Cloud
-	users UserDirectory
+	cloud      Cloud
+	users      UserDirectory
+	onboarding OnboardingDirectory
 }
 
-func NewService(cloud Cloud, users UserDirectory) *Service {
-	return &Service{cloud: cloud, users: users}
+func NewService(cloud Cloud, users UserDirectory, onboarding ...OnboardingDirectory) *Service {
+	service := &Service{cloud: cloud, users: users}
+	if len(onboarding) > 0 {
+		service.onboarding = onboarding[0]
+	}
+	return service
 }
 
 func (s *Service) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -103,6 +109,86 @@ func (s *Service) RevokeGrant(ctx context.Context, appID, deviceID string) error
 		return ErrUnavailable
 	}
 	return s.cloud.RevokeGrant(ctx, DemoOwnerID, appID, deviceID)
+}
+
+func (s *Service) ListUsers(ctx context.Context, query ListQuery) (PublicUserPage, error) {
+	query = normalizeListQuery(query)
+	if err := validateListQuery(query); err != nil {
+		return PublicUserPage{}, err
+	}
+	if s == nil || s.users == nil {
+		return PublicUserPage{}, ErrUnavailable
+	}
+	users, err := s.users.ListPublicUsers(ctx)
+	if err != nil {
+		return PublicUserPage{}, ErrUnavailable
+	}
+	filtered := make([]PublicUser, 0, len(users))
+	needle := strings.ToLower(query.Query)
+	for _, user := range users {
+		if needle == "" || strings.Contains(strings.ToLower(user.UserID), needle) ||
+			strings.Contains(strings.ToLower(user.Name), needle) ||
+			strings.Contains(strings.ToLower(user.DisplayName), needle) {
+			filtered = append(filtered, user)
+		}
+	}
+	if query.Offset >= len(filtered) {
+		return PublicUserPage{Items: []PublicUser{}, Offset: query.Offset, Limit: query.Limit}, nil
+	}
+	end := min(len(filtered), query.Offset+query.Limit+1)
+	items, hasMore := trimPage(filtered[query.Offset:end], query.Limit)
+	return PublicUserPage{
+		Items: items, Offset: query.Offset, Limit: query.Limit,
+		HasMore: hasMore, NextOffset: nextOffset(query.Offset, len(items), hasMore),
+	}, nil
+}
+
+func (s *Service) GetUser(ctx context.Context, userID string) (PublicUser, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return PublicUser{}, core.ErrInvalidArgument
+	}
+	if s == nil || s.users == nil {
+		return PublicUser{}, ErrUnavailable
+	}
+	users, err := s.users.ListPublicUsers(ctx)
+	if err != nil {
+		return PublicUser{}, ErrUnavailable
+	}
+	for _, user := range users {
+		if user.UserID == userID {
+			return user, nil
+		}
+	}
+	return PublicUser{}, core.ErrNotFound
+}
+
+func (s *Service) ListOnboardingDevices(ctx context.Context, query DeviceQuery) (OnboardingDevicePage, error) {
+	if s == nil || s.onboarding == nil {
+		return OnboardingDevicePage{}, ErrUnavailable
+	}
+	return s.onboarding.ListDevices(ctx, query)
+}
+
+func (s *Service) GetOnboardingDevice(ctx context.Context, deviceID string) (OnboardingDevice, error) {
+	if s == nil || s.onboarding == nil {
+		return OnboardingDevice{}, ErrUnavailable
+	}
+	return s.onboarding.GetDevice(ctx, deviceID)
+}
+
+func (s *Service) ListDeviceBindings(ctx context.Context, query BindingQuery) (DeviceBindingPage, error) {
+	if s == nil || s.onboarding == nil {
+		return DeviceBindingPage{}, ErrUnavailable
+	}
+	return s.onboarding.ListBindings(ctx, query)
+}
+
+func (s *Service) GetDeviceBinding(ctx context.Context, deviceID string) (DeviceBinding, error) {
+	if s == nil || s.onboarding == nil {
+		return DeviceBinding{}, ErrUnavailable
+	}
+	return s.onboarding.GetBinding(ctx, deviceID)
 }
 
 func (s *Service) listUsers(ctx context.Context) ([]PublicUser, SourceState) {

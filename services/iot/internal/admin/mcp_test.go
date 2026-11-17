@@ -25,6 +25,9 @@ func TestAdminMCPExposesApplicationCapabilities(t *testing.T) {
 	want := map[string]bool{
 		"admin.snapshot": true, "admin.bind_device": true,
 		"admin.put_grant": true, "admin.revoke_grant": true,
+		"admin.list_users": true, "admin.get_user": true,
+		"admin.list_onboarding_devices": true, "admin.get_onboarding_device": true,
+		"admin.list_device_bindings": true, "admin.get_device_binding": true,
 	}
 	for _, tool := range tools.Tools {
 		delete(want, tool.Name)

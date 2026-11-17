@@ -98,7 +98,7 @@ func TestLoadConfigRejectsUnsafeMCPPath(t *testing.T) {
 }
 
 func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil, nil, nil, nil)
 	cases := []struct {
 		name   string
 		method string
@@ -123,7 +123,7 @@ func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
 }
 
 func TestPublicHandlerHidesAdminOutsideDev(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/", nil))
 	if rec.Code != http.StatusNotFound {
@@ -135,7 +135,7 @@ func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.
 	photoHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	})
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, photoHandler, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, photoHandler, nil, nil)
 
 	photoRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(photoRecorder, httptest.NewRequest(http.MethodPost, "/v1/cameras", nil))
@@ -152,7 +152,7 @@ func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.
 
 func TestPublicHandlerKeepsOnboardingSeparateFromLegacyDeviceRoutes(t *testing.T) {
 	deviceHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, deviceHandler, deviceHandler)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, deviceHandler, deviceHandler)
 
 	newRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(newRecorder, httptest.NewRequest(http.MethodPost, "/v1/device-registrations", nil))
