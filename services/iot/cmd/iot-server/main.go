@@ -130,10 +130,24 @@ func run() error {
 
 	// —— 订阅云居中通配 topic：回调把实际 topic + 原始字节交给 Cloud_Core ——
 	// 来源身份只由实际命中的已认证 topic 推导，不信任 Frame 自报（spec-04 需求 5.4）。
+	auditTracker := newRelayAuditTracker(time.Now)
 	ingress := func(topic string, payload []byte) {
+		audit, shouldAudit := auditTracker.parse(payload)
 		if err := boundCloud.HandleMQTTIngress(context.Background(), topic, payload); err != nil {
+			code := core.CodeOf(err)
+			if code == "" {
+				code = core.CodeUnavailable
+			}
+			if shouldAudit {
+				log.Printf("iot-server: relay audit %s", audit.logLine("denied", string(code)))
+			}
 			// 只记非 payload 的拒绝类别与 topic 元数据（spec-04 需求 6.6）。
-			log.Printf("iot-server: relay denied topic=%s code=%s", topic, core.CodeOf(err))
+			log.Printf("iot-server: relay denied topic=%s code=%s", topic, code)
+			return
+		}
+		if shouldAudit {
+			log.Printf("iot-server: relay audit %s", audit.logLine("forwarded", "ok"))
+			auditTracker.remember(audit)
 		}
 	}
 	if err := ch.Subscribe(channel.AppSendTopicFilter, ingress); err != nil {
