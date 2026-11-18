@@ -111,3 +111,86 @@ func TestEmbeddedAdminUIUsesOnlyReadManagementAPIs(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedAdminUIUsesUnifiedCavoThemes(t *testing.T) {
+	readAsset := func(name string) string {
+		t.Helper()
+		asset, err := embeddedWeb.ReadFile("web/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(asset)
+	}
+
+	index := readAsset("index.html")
+	start := strings.Index(index, `<select id="palette">`)
+	if start < 0 {
+		t.Fatal("palette selector is missing")
+	}
+	paletteSelect := index[start:]
+	end := strings.Index(paletteSelect, "</select>")
+	if end < 0 {
+		t.Fatal("palette selector is not closed")
+	}
+	paletteSelect = paletteSelect[:end]
+	wantPalettes := []string{"tiffany", "orange", "apricot", "yellow", "cabernet", "glacier", "blue", "teal", "green", "coral"}
+	if count := strings.Count(paletteSelect, `<option value="`); count != len(wantPalettes) {
+		t.Fatalf("palette option count = %d, want %d", count, len(wantPalettes))
+	}
+	cursor := 0
+	for _, palette := range wantPalettes {
+		position := strings.Index(paletteSelect[cursor:], `<option value="`+palette+`">`)
+		if position < 0 {
+			t.Fatalf("palette %q is missing or out of order", palette)
+		}
+		cursor += position + 1
+	}
+	if strings.Contains(paletteSelect, `value="pine"`) {
+		t.Fatal("legacy pine palette is still exposed as a production option")
+	}
+
+	style := readAsset("style.css")
+	for _, fragment := range []string{
+		`--soft: #f1f3f4;`, `--line: #e1e5e7;`, `--good: #236444;`, `--danger: #b5373d;`,
+		`--soft: #2b3236;`, `--line: #3a4448;`, `--good: #92d4aa;`, `--danger: #ffadb2;`,
+		`body[data-palette="orange"] { --accent: #f28b61; --accent-ink: #a8431b; --button: #f28b61; --on-button: #252a26; --tint: #fff0e8; }`,
+		`body[data-palette="apricot"] { --accent: #f4a078; --accent-ink: #994216; --button: #f4a078; --on-button: #252a26; --tint: #fff3e9; }`,
+		`body[data-palette="yellow"] { --accent: #e5be3a; --accent-ink: #786008; --button: #e5be3a; --on-button: #252a26; --tint: #fbf3d8; }`,
+		`body[data-palette="cabernet"] { --accent: #75313e; --accent-ink: #75313e; --button: #7a3b42; --on-button: #ffffff; --tint: #f6ecee; }`,
+		`body[data-palette="glacier"] { --accent: #276678; --accent-ink: #276678; --button: #4a9db0; --on-button: #04212a; --tint: rgba(74, 157, 176, .14); }`,
+		`body[data-palette="blue"] { --accent: #3366ee; --accent-ink: #3366ee; --button: #3366ee; --on-button: #ffffff; --tint: #edf2ff; }`,
+		`body[data-palette="teal"] { --accent: #087e8b; --accent-ink: #087e8b; --button: #087e8b; --on-button: #ffffff; --tint: #e7f4f5; }`,
+		`body[data-palette="green"] { --accent: #16784b; --accent-ink: #16784b; --button: #16784b; --on-button: #ffffff; --tint: #eaf5ee; }`,
+		`body[data-palette="coral"] { --accent: #c44458; --accent-ink: #c44458; --button: #c44458; --on-button: #ffffff; --tint: #fceef1; }`,
+		`body[data-theme="dark"][data-palette="orange"] { --accent: #f28b61; --accent-ink: #ffb58f; --button: #f28b61; --on-button: #252a26; --tint: #483126; }`,
+		`body[data-theme="dark"][data-palette="apricot"] { --accent: #f4a078; --accent-ink: #ffd0b6; --button: #f4a078; --on-button: #252a26; --tint: #443129; }`,
+		`body[data-theme="dark"][data-palette="yellow"] { --accent: #e5be3a; --accent-ink: #ebd16c; --button: #e5be3a; --on-button: #252a26; --tint: #38321d; }`,
+		`body[data-theme="dark"][data-palette="cabernet"] { --accent: #e6abb6; --accent-ink: #e6abb6; --button: #d28d9a; --on-button: #2a171d; --tint: #3e2b30; }`,
+		`body[data-theme="dark"][data-palette="glacier"] { --accent: #72d7ff; --accent-ink: #72d7ff; --button: #72d7ff; --on-button: #061016; --tint: rgba(114, 215, 255, .14); }`,
+		`body[data-theme="dark"][data-palette="blue"] { --accent: #8baaff; --accent-ink: #8baaff; --button: #3366ee; --on-button: #ffffff; --tint: #2a3758; }`,
+		`body[data-theme="dark"][data-palette="teal"] { --accent: #61c9d2; --accent-ink: #61c9d2; --button: #087e8b; --on-button: #ffffff; --tint: #213f46; }`,
+		`body[data-theme="dark"][data-palette="green"] { --accent: #72cda1; --accent-ink: #72cda1; --button: #16784b; --on-button: #ffffff; --tint: #263e32; }`,
+		`body[data-theme="dark"][data-palette="coral"] { --accent: #ff95a6; --accent-ink: #ff95a6; --button: #c44458; --on-button: #ffffff; --tint: #492e38; }`,
+	} {
+		if !strings.Contains(style, fragment) {
+			t.Fatalf("theme stylesheet is missing %q", fragment)
+		}
+	}
+	if strings.Contains(style, `data-palette="pine"`) {
+		t.Fatal("legacy pine palette still has a production CSS theme")
+	}
+
+	app := readAsset("app.js")
+	for _, fragment := range []string{
+		`colors: { light: "tiffany", dark: "tiffany" }`,
+		`const migrated = value === "pine" ? "green" : value;`,
+		`normalizePalette(saved?.colors?.[mode]) || legacyPalette || "tiffany"`,
+		`appearance.palette = appearance.colors[appearance.theme];`,
+		`appearance.colors[appearance.theme] = appearance.palette;`,
+		`localStorage.setItem(appearanceKey, JSON.stringify(appearance));`,
+	} {
+		if !strings.Contains(app, fragment) {
+			t.Fatalf("appearance persistence is missing %q", fragment)
+		}
+	}
+}

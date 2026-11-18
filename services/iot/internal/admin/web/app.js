@@ -4,7 +4,19 @@
   const $ = (selector) => document.querySelector(selector);
   const appearanceKey = "cavo-cloud-admin-appearance-v1";
   const validThemes = new Set(["light", "dark"]);
-  const validPalettes = new Set(["tiffany", "pine", "cabernet", "orange"]);
+  const paletteIDs = [
+    "tiffany",
+    "orange",
+    "apricot",
+    "yellow",
+    "cabernet",
+    "glacier",
+    "blue",
+    "teal",
+    "green",
+    "coral",
+  ];
+  const validPalettes = new Set(paletteIDs);
 
   const state = {
     view: "bindings",
@@ -116,12 +128,25 @@
     return element("span", presenceLabel(value), `presence ${value || "unknown"}`);
   }
 
+  function normalizePalette(value) {
+    const migrated = value === "pine" ? "green" : value;
+    return validPalettes.has(migrated) ? migrated : null;
+  }
+
   function readAppearance() {
-    const appearance = { theme: "light", palette: "tiffany" };
+    const appearance = {
+      theme: "light",
+      palette: "tiffany",
+      colors: { light: "tiffany", dark: "tiffany" },
+    };
     try {
       const saved = JSON.parse(localStorage.getItem(appearanceKey));
       if (validThemes.has(saved?.theme)) appearance.theme = saved.theme;
-      if (validPalettes.has(saved?.palette)) appearance.palette = saved.palette;
+      const legacyPalette = normalizePalette(saved?.palette);
+      for (const mode of validThemes) {
+        appearance.colors[mode] = normalizePalette(saved?.colors?.[mode]) || legacyPalette || "tiffany";
+      }
+      appearance.palette = appearance.colors[appearance.theme];
     } catch (_) {
       // Storage is optional; the admin data never enters localStorage.
     }
@@ -136,7 +161,7 @@
     if (!save) return;
     try {
       localStorage.setItem(appearanceKey, JSON.stringify(appearance));
-      $("#appearance-note").textContent = "已在本机记住外观选择。";
+      $("#appearance-note").textContent = "已分别记住浅色与深色的主题选择。";
     } catch (_) {
       $("#appearance-note").textContent = "浏览器未允许保存，本次页面仍可使用。";
     }
@@ -570,11 +595,15 @@
 
   const appearance = readAppearance();
   applyAppearance(appearance);
-  [["theme", "theme"], ["palette", "palette"]].forEach(([id, key]) => {
-    $(`#${id}`).addEventListener("change", (event) => {
-      appearance[key] = event.target.value;
-      applyAppearance(appearance, true);
-    });
+  $("#theme").addEventListener("change", (event) => {
+    appearance.theme = event.target.value;
+    appearance.palette = appearance.colors[appearance.theme];
+    applyAppearance(appearance, true);
+  });
+  $("#palette").addEventListener("change", (event) => {
+    appearance.palette = event.target.value;
+    appearance.colors[appearance.theme] = appearance.palette;
+    applyAppearance(appearance, true);
   });
 
   configureView();

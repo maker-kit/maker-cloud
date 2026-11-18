@@ -2,25 +2,33 @@
   color-scheme: light;
   --bg: #f6f6f7;
   --panel: #ffffff;
-  --soft: #f3f4f5;
+  --soft: #f1f3f4;
   --ink: #25292b;
   --muted: #687275;
-  --line: #edf0f0;
-  --good: #287359;
+  --line: #e1e5e7;
+  --good: #236444;
   --good-bg: #eaf5ef;
   --warn: #93651b;
   --warn-bg: #faf2e2;
-  --danger: #b64048;
+  --danger: #b5373d;
   --danger-bg: #faecee;
   --shadow: #152b3218;
   --accent: #81d8d0;
   --accent-ink: #146e69;
+  --button: #81d8d0;
+  --on-button: #173f3c;
   --tint: #e5f7f4;
 }
 
-body[data-palette="pine"] { --accent: #5aa986; --accent-ink: #286047; --tint: #eaf3ed; }
-body[data-palette="cabernet"] { --accent: #a66770; --accent-ink: #75313e; --tint: #f6ecee; }
-body[data-palette="orange"] { --accent: #f28b61; --accent-ink: #a8431b; --tint: #fff0e8; }
+body[data-palette="orange"] { --accent: #f28b61; --accent-ink: #a8431b; --button: #f28b61; --on-button: #252a26; --tint: #fff0e8; }
+body[data-palette="apricot"] { --accent: #f4a078; --accent-ink: #994216; --button: #f4a078; --on-button: #252a26; --tint: #fff3e9; }
+body[data-palette="yellow"] { --accent: #e5be3a; --accent-ink: #786008; --button: #e5be3a; --on-button: #252a26; --tint: #fbf3d8; }
+body[data-palette="cabernet"] { --accent: #75313e; --accent-ink: #75313e; --button: #7a3b42; --on-button: #ffffff; --tint: #f6ecee; }
+body[data-palette="glacier"] { --accent: #276678; --accent-ink: #276678; --button: #4a9db0; --on-button: #04212a; --tint: rgba(74, 157, 176, .14); }
+body[data-palette="blue"] { --accent: #3366ee; --accent-ink: #3366ee; --button: #3366ee; --on-button: #ffffff; --tint: #edf2ff; }
+body[data-palette="teal"] { --accent: #087e8b; --accent-ink: #087e8b; --button: #087e8b; --on-button: #ffffff; --tint: #e7f4f5; }
+body[data-palette="green"] { --accent: #16784b; --accent-ink: #16784b; --button: #16784b; --on-button: #ffffff; --tint: #eaf5ee; }
+body[data-palette="coral"] { --accent: #c44458; --accent-ink: #c44458; --button: #c44458; --on-button: #ffffff; --tint: #fceef1; }
 
 body[data-theme="dark"] {
   color-scheme: dark;
@@ -29,22 +37,30 @@ body[data-theme="dark"] {
   --soft: #2b3236;
   --ink: #eaf0f1;
   --muted: #a3b0b5;
-  --line: #30383b;
-  --good: #8ad5ad;
+  --line: #3a4448;
+  --good: #92d4aa;
   --good-bg: #243d33;
   --warn: #e7c180;
   --warn-bg: #42392a;
-  --danger: #f3a0a7;
+  --danger: #ffadb2;
   --danger-bg: #472e32;
   --shadow: #0005;
-  --accent: #91e1d9;
+  --accent: #81d8d0;
   --accent-ink: #91e1d9;
+  --button: #81d8d0;
+  --on-button: #173f3c;
   --tint: #203e3c;
 }
 
-body[data-theme="dark"][data-palette="pine"] { --accent: #8ad8b4; --accent-ink: #8ad8b4; --tint: #243c30; }
-body[data-theme="dark"][data-palette="cabernet"] { --accent: #d28d9a; --accent-ink: #e6abb6; --tint: #3e2b30; }
-body[data-theme="dark"][data-palette="orange"] { --accent: #ffb58f; --accent-ink: #ffb58f; --tint: #483126; }
+body[data-theme="dark"][data-palette="orange"] { --accent: #f28b61; --accent-ink: #ffb58f; --button: #f28b61; --on-button: #252a26; --tint: #483126; }
+body[data-theme="dark"][data-palette="apricot"] { --accent: #f4a078; --accent-ink: #ffd0b6; --button: #f4a078; --on-button: #252a26; --tint: #443129; }
+body[data-theme="dark"][data-palette="yellow"] { --accent: #e5be3a; --accent-ink: #ebd16c; --button: #e5be3a; --on-button: #252a26; --tint: #38321d; }
+body[data-theme="dark"][data-palette="cabernet"] { --accent: #e6abb6; --accent-ink: #e6abb6; --button: #d28d9a; --on-button: #2a171d; --tint: #3e2b30; }
+body[data-theme="dark"][data-palette="glacier"] { --accent: #72d7ff; --accent-ink: #72d7ff; --button: #72d7ff; --on-button: #061016; --tint: rgba(114, 215, 255, .14); }
+body[data-theme="dark"][data-palette="blue"] { --accent: #8baaff; --accent-ink: #8baaff; --button: #3366ee; --on-button: #ffffff; --tint: #2a3758; }
+body[data-theme="dark"][data-palette="teal"] { --accent: #61c9d2; --accent-ink: #61c9d2; --button: #087e8b; --on-button: #ffffff; --tint: #213f46; }
+body[data-theme="dark"][data-palette="green"] { --accent: #72cda1; --accent-ink: #72cda1; --button: #16784b; --on-button: #ffffff; --tint: #263e32; }
+body[data-theme="dark"][data-palette="coral"] { --accent: #ff95a6; --accent-ink: #ff95a6; --button: #c44458; --on-button: #ffffff; --tint: #492e38; }
 
 * { box-sizing: border-box; }
 
