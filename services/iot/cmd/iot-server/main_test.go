@@ -1,15 +1,52 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/iot-kit/sdk/cloud-sdk/core"
 	"github.com/iot-kit/sdk/cloud-sdk/identity"
+	iotauth "github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/auth"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/deviceclaim"
 )
+
+type fileTicketVerifier struct{}
+
+func (fileTicketVerifier) Verify(token string) (deviceclaim.Claims, error) {
+	switch token {
+	case "real-token":
+		return deviceclaim.Claims{UserID: "real-user"}, nil
+	case "other-token":
+		return deviceclaim.Claims{UserID: "other-user"}, nil
+	default:
+		return deviceclaim.Claims{}, deviceclaim.ErrUnauthenticated
+	}
+}
+
+type fileTicketCloud struct {
+	core.Service
+	uploadOwner   string
+	downloadOwner string
+}
+
+func (c *fileTicketCloud) PresignUpload(_ context.Context, owner, _ string, _ time.Duration) (core.PresignedUpload, error) {
+	c.uploadOwner = owner
+	return core.PresignedUpload{ObjectKey: "owners/hash/object", Method: http.MethodPut}, nil
+}
+
+func (c *fileTicketCloud) PresignDownload(_ context.Context, owner, _ string, _ time.Duration) (core.PresignedDownload, error) {
+	c.downloadOwner = owner
+	if owner != "real-user" {
+		return core.PresignedDownload{}, core.ErrForbidden
+	}
+	return core.PresignedDownload{Method: http.MethodGet}, nil
+}
 
 func setMinimalConfigEnv(t *testing.T) {
 	t.Helper()
@@ -160,10 +197,63 @@ func TestPublicHandlerKeepsOnboardingSeparateFromLegacyDeviceRoutes(t *testing.T
 		t.Fatalf("onboarding status = %d, want 202", newRecorder.Code)
 	}
 
+	enrollRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(enrollRecorder, httptest.NewRequest(http.MethodPost, "/v1/device-app-enrollments", nil))
+	if enrollRecorder.Code != http.StatusAccepted {
+		t.Fatalf("app enrollment status = %d, want 202", enrollRecorder.Code)
+	}
+
 	legacyRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(legacyRecorder, httptest.NewRequest(http.MethodGet, "/v1/devices", nil))
 	if legacyRecorder.Code != http.StatusUnauthorized {
 		t.Fatalf("legacy status = %d, want 401", legacyRecorder.Code)
+	}
+}
+
+func TestRealUserFileTicketsUseJWTSubjectWithoutHeaderDowngrade(t *testing.T) {
+	cloud := &fileTicketCloud{}
+	authenticator := iotauth.NewOwnerAuthenticator(fileTicketVerifier{})
+	handler := newPublicHandler(cloud, authenticator, "/mcp", false, nil, nil, nil, nil, nil)
+
+	upload := httptest.NewRequest(http.MethodPost, "/v1/files/uploads", strings.NewReader(`{"content_type":"application/octet-stream"}`))
+	upload.Header.Set("Content-Type", "application/json")
+	upload.Header.Set("Authorization", "Bearer real-token")
+	upload.Header.Set(identity.OwnerHeader, "demo-owner")
+	uploadRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(uploadRecorder, upload)
+	if uploadRecorder.Code != http.StatusOK || cloud.uploadOwner != "real-user" {
+		t.Fatalf("upload status=%d owner=%q body=%s", uploadRecorder.Code, cloud.uploadOwner, uploadRecorder.Body.String())
+	}
+
+	download := httptest.NewRequest(http.MethodPost, "/v1/files/downloads", strings.NewReader(`{"object_key":"owners/hash/object"}`))
+	download.Header.Set("Content-Type", "application/json")
+	download.Header.Set("Authorization", "Bearer real-token")
+	downloadRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(downloadRecorder, download)
+	if downloadRecorder.Code != http.StatusOK || cloud.downloadOwner != "real-user" {
+		t.Fatalf("download status=%d owner=%q body=%s", downloadRecorder.Code, cloud.downloadOwner, downloadRecorder.Body.String())
+	}
+
+	invalid := httptest.NewRequest(http.MethodPost, "/v1/files/uploads", strings.NewReader(`{"content_type":"application/octet-stream"}`))
+	invalid.Header.Set("Content-Type", "application/json")
+	invalid.Header.Set("Authorization", "Bearer invalid-token")
+	invalid.Header.Set(identity.OwnerHeader, "demo-owner")
+	invalidRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(invalidRecorder, invalid)
+	if invalidRecorder.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid bearer status=%d, want 401", invalidRecorder.Code)
+	}
+	if cloud.uploadOwner != "real-user" {
+		t.Fatalf("invalid bearer downgraded to owner %q", cloud.uploadOwner)
+	}
+
+	forbidden := httptest.NewRequest(http.MethodPost, "/v1/files/downloads", strings.NewReader(`{"object_key":"owners/hash/object"}`))
+	forbidden.Header.Set("Content-Type", "application/json")
+	forbidden.Header.Set("Authorization", "Bearer other-token")
+	forbiddenRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(forbiddenRecorder, forbidden)
+	if forbiddenRecorder.Code != http.StatusForbidden || cloud.downloadOwner != "other-user" {
+		t.Fatalf("cross-owner download status=%d owner=%q", forbiddenRecorder.Code, cloud.downloadOwner)
 	}
 }
 

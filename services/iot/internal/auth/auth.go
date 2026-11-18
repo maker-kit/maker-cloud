@@ -1,13 +1,42 @@
-// Package auth 是 iot 服务的鉴权适配层。
-//
-// 当前行为与迁移前一致：沿用 cloud-sdk 的 identity.TrustedHeaderAuthenticator，
-// 从可信上游注入的 X-Iot-Owner-Id 取 opaque owner_id，本服务不验签、不定义用户模型。
-// 后续对接 services/user 时只替换此处的实现，cloud-sdk 与 HTTP/MCP 路由保持不变。
+// Package auth adapts real user JWTs and the legacy trusted owner header to
+// cloud-sdk's opaque owner authentication boundary.
 package auth
 
-import "github.com/iot-kit/sdk/cloud-sdk/identity"
+import (
+	"context"
+	"net/http"
+	"strings"
 
-// NewOwnerAuthenticator 返回装配进 HTTP/MCP 门面的 OwnerAuthenticator。
-func NewOwnerAuthenticator() identity.OwnerAuthenticator {
-	return identity.TrustedHeaderAuthenticator{}
+	"github.com/iot-kit/sdk/cloud-sdk/identity"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/deviceclaim"
+)
+
+type ownerAuthenticator struct {
+	verifier deviceclaim.TokenVerifier
+	legacy   identity.TrustedHeaderAuthenticator
+}
+
+// NewOwnerAuthenticator enables JWT authentication when a verifier is
+// configured while retaining the explicitly trusted dev header.
+func NewOwnerAuthenticator(verifier deviceclaim.TokenVerifier) identity.OwnerAuthenticator {
+	return &ownerAuthenticator{verifier: verifier}
+}
+
+func (a *ownerAuthenticator) Authenticate(ctx context.Context, headers http.Header) (string, error) {
+	values := headers.Values("Authorization")
+	if len(values) == 0 {
+		return a.legacy.Authenticate(ctx, headers)
+	}
+	if len(values) != 1 || a.verifier == nil {
+		return "", identity.ErrUnauthenticated
+	}
+	parts := strings.Fields(values[0])
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return "", identity.ErrUnauthenticated
+	}
+	claims, err := a.verifier.Verify(parts[1])
+	if err != nil || strings.TrimSpace(claims.UserID) == "" {
+		return "", identity.ErrUnauthenticated
+	}
+	return claims.UserID, nil
 }

@@ -44,6 +44,13 @@ type ClaimInput struct {
 	AppSecret  string `json:"app_secret"`
 }
 
+type EnrollAppInput struct {
+	Token     string `json:"token"`
+	DeviceID  string `json:"device_id"`
+	AppID     string `json:"app_id"`
+	AppSecret string `json:"app_secret"`
+}
+
 type ListInput struct {
 	Token string `json:"token"`
 }
@@ -91,6 +98,13 @@ type ClaimResult struct {
 	Broker     BrokerAccess `json:"broker"`
 }
 
+type EnrollAppResult struct {
+	DeviceID   string       `json:"device_id"`
+	DeviceName string       `json:"device_name"`
+	ClaimState string       `json:"claim_state"`
+	Broker     BrokerAccess `json:"broker"`
+}
+
 type DeviceView struct {
 	DeviceID          string         `json:"device_id"`
 	DeviceName        string         `json:"device_name"`
@@ -103,18 +117,22 @@ type DeviceView struct {
 }
 
 type SessionResult struct {
-	DeviceID     string    `json:"device_id"`
-	SessionID    string    `json:"session_id"`
-	SessionToken string    `json:"session_token"`
-	SessionEpoch int64     `json:"session_epoch"`
-	ExpiresAt    time.Time `json:"expires_at"`
+	DeviceID       string     `json:"device_id"`
+	SessionID      string     `json:"session_id"`
+	SessionToken   string     `json:"session_token"`
+	SessionEpoch   int64      `json:"session_epoch"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	ClaimState     string     `json:"claim_state"`
+	ClaimExpiresAt *time.Time `json:"claim_expires_at,omitempty"`
 }
 
 type PresenceResult struct {
-	Accepted     bool      `json:"accepted"`
-	SessionEpoch int64     `json:"session_epoch"`
-	Seq          int64     `json:"seq"`
-	LastSeen     time.Time `json:"last_seen"`
+	Accepted       bool       `json:"accepted"`
+	SessionEpoch   int64      `json:"session_epoch"`
+	Seq            int64      `json:"seq"`
+	LastSeen       time.Time  `json:"last_seen"`
+	ClaimState     string     `json:"claim_state"`
+	ClaimExpiresAt *time.Time `json:"claim_expires_at,omitempty"`
 }
 
 type Identity struct {
@@ -151,8 +169,18 @@ type ClaimMutation struct {
 	ClaimToken        string
 	PIN               string
 	AppID             string
+	AppSecret         string
 	AppCredentialSalt []byte
 	AppCredentialHash []byte
 	Now               time.Time
 	MaxFailures       int
+}
+
+type AppEnrollmentMutation struct {
+	DeviceID          string
+	UserID            string
+	AppID             string
+	AppSecret         string
+	AppCredentialSalt []byte
+	AppCredentialHash []byte
 }

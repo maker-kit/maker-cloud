@@ -41,7 +41,7 @@ func TestPostgresOnboardingStateMachine(t *testing.T) {
 	appSalt := []byte("app-credential-salt")
 	claimed, err := repo.Claim(ctx, ClaimMutation{
 		DeviceID: identity.DeviceID, UserID: "user-integration", ClaimToken: "claim-token",
-		AppID: "app-integration", AppCredentialSalt: appSalt,
+		AppID: "app-integration", AppSecret: testSecret(21), AppCredentialSalt: appSalt,
 		AppCredentialHash: hashCredential(testSecret(21), appSalt), Now: now, MaxFailures: 5,
 	})
 	if err != nil || claimed.OwnerUserID != "user-integration" {
@@ -49,12 +49,15 @@ func TestPostgresOnboardingStateMachine(t *testing.T) {
 	}
 	if _, err := repo.Claim(ctx, ClaimMutation{
 		DeviceID: identity.DeviceID, UserID: "other-user", ClaimToken: "claim-token",
-		AppID: "app-integration", AppCredentialSalt: appSalt,
+		AppID: "app-integration", AppSecret: testSecret(21), AppCredentialSalt: appSalt,
 		AppCredentialHash: hashCredential(testSecret(21), appSalt), Now: now, MaxFailures: 5,
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("other owner claim error = %v", err)
 	}
 	if err := repo.SetClaimReady(ctx, identity.DeviceID, "user-integration"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetAppEnrollmentReady(ctx, "user-integration", "app-integration", identity.DeviceID); err != nil {
 		t.Fatal(err)
 	}
 	sessionSalt := []byte("session-salt")

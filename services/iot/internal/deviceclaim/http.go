@@ -20,11 +20,21 @@ func NewHTTPHandler(service *Service) *HTTPHandler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/device-registrations", h.register)
 	mux.HandleFunc("POST /v1/device-claims", h.claim)
+	mux.HandleFunc("POST /v1/device-app-enrollments", h.enrollApp)
 	mux.HandleFunc("POST /v1/device-list", h.list)
 	mux.HandleFunc("POST /v1/device-sessions", h.openSession)
 	mux.HandleFunc("POST /v1/device-presence", h.reportPresence)
 	h.handler = mux
 	return h
+}
+
+func (h *HTTPHandler) enrollApp(w http.ResponseWriter, r *http.Request) {
+	var input EnrollAppInput
+	if !decodeRequest(w, r, &input) {
+		return
+	}
+	result, err := h.service.EnrollApp(r.Context(), input)
+	writeResult(w, http.StatusOK, result, err)
 }
 
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.ServeHTTP(w, r) }

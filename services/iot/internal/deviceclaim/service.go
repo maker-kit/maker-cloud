@@ -26,6 +26,8 @@ type Repository interface {
 	RefreshClaim(context.Context, string, []byte, []byte, []byte, []byte, time.Time) error
 	Claim(context.Context, ClaimMutation) (Identity, error)
 	SetClaimReady(context.Context, string, string) error
+	EnrollApp(context.Context, AppEnrollmentMutation) error
+	SetAppEnrollmentReady(context.Context, string, string, string) error
 	RotateSession(context.Context, string, string, []byte, []byte, string, time.Time) (Identity, error)
 	UpdatePresence(context.Context, PresenceInput, []byte, time.Time) (Identity, error)
 	ListByOwner(context.Context, string) ([]Identity, error)
@@ -163,7 +165,7 @@ func (s *Service) Claim(ctx context.Context, in ClaimInput) (ClaimResult, error)
 	}
 	identity, err = s.repo.Claim(ctx, ClaimMutation{
 		DeviceID: in.DeviceID, UserID: claims.UserID, ClaimToken: in.ClaimToken, PIN: in.PIN,
-		AppID: in.AppID, AppCredentialSalt: appSalt, AppCredentialHash: appHash,
+		AppID: in.AppID, AppSecret: in.AppSecret, AppCredentialSalt: appSalt, AppCredentialHash: appHash,
 		Now: s.cfg.Now(), MaxFailures: s.cfg.MaxPINTries,
 	})
 	if err != nil {
@@ -175,11 +177,57 @@ func (s *Service) Claim(ctx context.Context, in ClaimInput) (ClaimResult, error)
 	if err := s.ensureBindings(ctx, claims.UserID, in.AppID, in.DeviceID); err != nil {
 		return ClaimResult{}, err
 	}
+	if err := s.repo.SetAppEnrollmentReady(ctx, claims.UserID, in.AppID, in.DeviceID); err != nil {
+		return ClaimResult{}, mapRepositoryError(err)
+	}
 	if err := s.repo.SetClaimReady(ctx, in.DeviceID, claims.UserID); err != nil {
 		return ClaimResult{}, mapRepositoryError(err)
 	}
 	return ClaimResult{
 		DeviceID: identity.DeviceID, DeviceName: identity.DeviceName, ClaimState: ClaimReady,
+		Broker: s.brokerAccess("app", in.AppID),
+	}, nil
+}
+
+func (s *Service) EnrollApp(ctx context.Context, in EnrollAppInput) (EnrollAppResult, error) {
+	claims, err := s.verifier.Verify(in.Token)
+	if err != nil || strings.TrimSpace(claims.UserID) == "" {
+		return EnrollAppResult{}, ErrUnauthenticated
+	}
+	if !validID(in.DeviceID) || !validID(in.AppID) || !validSecret(in.AppSecret) {
+		return EnrollAppResult{}, ErrInvalidArgument
+	}
+	identity, err := s.repo.GetIdentity(ctx, in.DeviceID)
+	if err != nil {
+		return EnrollAppResult{}, mapRepositoryError(err)
+	}
+	if identity.OwnerUserID != claims.UserID {
+		return EnrollAppResult{}, ErrForbidden
+	}
+	if identity.ProvisioningState != ProvisionReady || identity.ClaimState != ClaimReady {
+		return EnrollAppResult{}, ErrForbidden
+	}
+	salt, err := newSalt()
+	if err != nil {
+		return EnrollAppResult{}, ErrUnavailable
+	}
+	if err := s.repo.EnrollApp(ctx, AppEnrollmentMutation{
+		DeviceID: in.DeviceID, UserID: claims.UserID, AppID: in.AppID, AppSecret: in.AppSecret,
+		AppCredentialSalt: salt, AppCredentialHash: hashCredential(in.AppSecret, salt),
+	}); err != nil {
+		return EnrollAppResult{}, mapRepositoryError(err)
+	}
+	if err := s.broker.EnsurePrincipal(ctx, "app", in.AppID, in.AppSecret); err != nil {
+		return EnrollAppResult{}, mapBrokerError(err)
+	}
+	if err := s.ensureBindings(ctx, claims.UserID, in.AppID, in.DeviceID); err != nil {
+		return EnrollAppResult{}, err
+	}
+	if err := s.repo.SetAppEnrollmentReady(ctx, claims.UserID, in.AppID, in.DeviceID); err != nil {
+		return EnrollAppResult{}, mapRepositoryError(err)
+	}
+	return EnrollAppResult{
+		DeviceID: identity.DeviceID, DeviceName: identity.DeviceName, ClaimState: identity.ClaimState,
 		Broker: s.brokerAccess("app", in.AppID),
 	}, nil
 }
@@ -240,6 +288,7 @@ func (s *Service) OpenSession(ctx context.Context, in OpenSessionInput) (Session
 	return SessionResult{
 		DeviceID: in.DeviceID, SessionID: sessionID, SessionToken: sessionToken,
 		SessionEpoch: identity.SessionEpoch, ExpiresAt: expiresAt,
+		ClaimState: identity.ClaimState, ClaimExpiresAt: visibleClaimExpiry(identity),
 	}, nil
 }
 
@@ -263,7 +312,18 @@ func (s *Service) ReportPresence(ctx context.Context, in PresenceInput) (Presenc
 	if err != nil {
 		return PresenceResult{}, mapRepositoryError(err)
 	}
-	return PresenceResult{Accepted: true, SessionEpoch: identity.SessionEpoch, Seq: identity.LastSeq, LastSeen: *identity.LastSeen}, nil
+	return PresenceResult{
+		Accepted: true, SessionEpoch: identity.SessionEpoch, Seq: identity.LastSeq, LastSeen: *identity.LastSeen,
+		ClaimState: identity.ClaimState, ClaimExpiresAt: visibleClaimExpiry(identity),
+	}, nil
+}
+
+func visibleClaimExpiry(identity Identity) *time.Time {
+	if identity.ClaimState != ClaimUnclaimed || identity.ClaimExpiresAt.IsZero() {
+		return nil
+	}
+	expiresAt := identity.ClaimExpiresAt
+	return &expiresAt
 }
 
 func (s *Service) ensureBindings(ctx context.Context, owner, appID, deviceID string) error {

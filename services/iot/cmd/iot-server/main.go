@@ -90,6 +90,14 @@ func run() error {
 	boundCloud := photo.NewBindingAwareCloud(cloud, photoService)
 
 	var deviceHTTP, deviceMCP http.Handler
+	var userVerifier deviceclaim.TokenVerifier
+	if strings.TrimSpace(cfg.UserVerificationPublicKey) != "" {
+		verifier, err := deviceclaim.NewEdDSAVerifier(cfg.UserVerificationPublicKey, time.Now)
+		if err != nil {
+			return err
+		}
+		userVerifier = verifier
+	}
 	var onboardingAdmin admin.OnboardingDirectory
 	if cfg.DeviceOnboardingEnabled {
 		deviceRepo, err := deviceclaim.OpenPostgres(ctx, cfg.DatabaseURL)
@@ -97,10 +105,6 @@ func run() error {
 			return err
 		}
 		defer deviceRepo.Close()
-		verifier, err := deviceclaim.NewEdDSAVerifier(cfg.UserVerificationPublicKey, time.Now)
-		if err != nil {
-			return err
-		}
 		provisioner, err := deviceclaim.NewDynSecProvisioner(deviceclaim.DynSecConfig{
 			URL: cfg.BrokerURL, AdminUsername: cfg.BrokerAdminUsername,
 			AdminPassword: cfg.BrokerAdminPassword, CAFile: cfg.BrokerCAFile,
@@ -109,7 +113,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		deviceService, err := deviceclaim.NewService(deviceRepo, provisioner, boundCloud, verifier, deviceclaim.Config{
+		deviceService, err := deviceclaim.NewService(deviceRepo, provisioner, boundCloud, userVerifier, deviceclaim.Config{
 			BrokerEndpoint: cfg.PublicBrokerURL, ClaimTTL: cfg.DeviceClaimTTL,
 			SessionTTL: cfg.DeviceSessionTTL, PresenceTTL: cfg.DevicePresenceTTL,
 		})
@@ -158,7 +162,7 @@ func run() error {
 	}
 
 	// —— HTTP 管理面与 MCP 门面复用同一 owner 接缝；/healthz 仅报告进程存活 ——
-	auth := iotauth.NewOwnerAuthenticator()
+	auth := iotauth.NewOwnerAuthenticator(userVerifier)
 	photoHTTP := photo.NewHTTPHandler(photoService, auth)
 	var users admin.UserDirectory
 	if cfg.AdminUserMCPURL != "" {
@@ -335,6 +339,7 @@ func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mc
 	if devices != nil {
 		mux.Handle("POST /v1/device-registrations", devices)
 		mux.Handle("POST /v1/device-claims", devices)
+		mux.Handle("POST /v1/device-app-enrollments", devices)
 		mux.Handle("POST /v1/device-list", devices)
 		mux.Handle("POST /v1/device-sessions", devices)
 		mux.Handle("POST /v1/device-presence", devices)

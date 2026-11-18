@@ -14,11 +14,23 @@ import (
 )
 
 type memoryRepository struct {
-	mu    sync.Mutex
-	items map[string]Identity
+	mu          sync.Mutex
+	items       map[string]Identity
+	credentials map[string]memoryAppCredential
+	enrollments map[string]string
 }
 
-func newMemoryRepository() *memoryRepository { return &memoryRepository{items: map[string]Identity{}} }
+type memoryAppCredential struct {
+	owner string
+	salt  []byte
+	hash  []byte
+}
+
+func newMemoryRepository() *memoryRepository {
+	return &memoryRepository{
+		items: map[string]Identity{}, credentials: map[string]memoryAppCredential{}, enrollments: map[string]string{},
+	}
+}
 
 func (r *memoryRepository) CreateIdentity(_ context.Context, value Identity) (Identity, error) {
 	r.mu.Lock()
@@ -83,6 +95,13 @@ func (r *memoryRepository) Claim(_ context.Context, mutation ClaimMutation) (Ide
 		if value.AppID != mutation.AppID || !sameBytes(value.AppCredentialHash, mutation.AppCredentialHash) {
 			return Identity{}, ErrConflict
 		}
+		if err := r.enrollAppLocked(AppEnrollmentMutation{
+			DeviceID: mutation.DeviceID, UserID: mutation.UserID, AppID: mutation.AppID,
+			AppSecret: mutation.AppSecret, AppCredentialSalt: mutation.AppCredentialSalt,
+			AppCredentialHash: mutation.AppCredentialHash,
+		}); err != nil {
+			return Identity{}, err
+		}
 		return value, nil
 	}
 	if value.ClaimFailures >= mutation.MaxFailures {
@@ -102,7 +121,58 @@ func (r *memoryRepository) Claim(_ context.Context, mutation ClaimMutation) (Ide
 	value.AppCredentialSalt, value.AppCredentialHash = mutation.AppCredentialSalt, mutation.AppCredentialHash
 	value.ClaimTokenSalt, value.ClaimTokenHash, value.ClaimPINSalt, value.ClaimPINHash = nil, nil, nil, nil
 	r.items[mutation.DeviceID] = value
+	if err := r.enrollAppLocked(AppEnrollmentMutation{
+		DeviceID: mutation.DeviceID, UserID: mutation.UserID, AppID: mutation.AppID,
+		AppSecret: mutation.AppSecret, AppCredentialSalt: mutation.AppCredentialSalt,
+		AppCredentialHash: mutation.AppCredentialHash,
+	}); err != nil {
+		return Identity{}, err
+	}
 	return value, nil
+}
+
+func (r *memoryRepository) EnrollApp(_ context.Context, mutation AppEnrollmentMutation) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	value, ok := r.items[mutation.DeviceID]
+	if !ok {
+		return ErrNotFound
+	}
+	if value.OwnerUserID != mutation.UserID || value.ProvisioningState != ProvisionReady || value.ClaimState != ClaimReady {
+		return ErrForbidden
+	}
+	return r.enrollAppLocked(mutation)
+}
+
+func (r *memoryRepository) enrollAppLocked(mutation AppEnrollmentMutation) error {
+	credential, exists := r.credentials[mutation.AppID]
+	if exists {
+		if credential.owner != mutation.UserID || !verifyCredential(mutation.AppSecret, credential.salt, credential.hash) {
+			return ErrConflict
+		}
+	} else {
+		r.credentials[mutation.AppID] = memoryAppCredential{
+			owner: mutation.UserID, salt: mutation.AppCredentialSalt, hash: mutation.AppCredentialHash,
+		}
+	}
+	key := mutation.AppID + "\x00" + mutation.DeviceID
+	if owner, exists := r.enrollments[key]; exists && owner != mutation.UserID+":pending" && owner != mutation.UserID+":ready" {
+		return ErrConflict
+	}
+	r.enrollments[key] = mutation.UserID + ":pending"
+	return nil
+}
+
+func (r *memoryRepository) SetAppEnrollmentReady(_ context.Context, owner, appID, deviceID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := appID + "\x00" + deviceID
+	value, ok := r.enrollments[key]
+	if !ok || value != owner+":pending" && value != owner+":ready" {
+		return ErrForbidden
+	}
+	r.enrollments[key] = owner + ":ready"
+	return nil
 }
 
 func (r *memoryRepository) SetClaimReady(_ context.Context, id, owner string) error {
@@ -293,6 +363,90 @@ func TestRegisterAndClaimKeepLongTermSecretsOutOfResults(t *testing.T) {
 		AppID: "mobile-random-1", AppSecret: appSecret,
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("other user claim error = %v, want forbidden", err)
+	}
+}
+
+func TestEnrollAppAllowsIndependentSecondClientAndRejectsCrossOwner(t *testing.T) {
+	now := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
+	service, _, broker, cloud := newTestService(t, &now)
+	registered, err := service.Register(context.Background(), RegisterInput{
+		DeviceID: "device-multiclient", DeviceName: "Workshop Laser", DeviceSecret: testSecret(30),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Claim(context.Background(), ClaimInput{
+		Token: "jwt:user-1", DeviceID: registered.DeviceID, ClaimToken: registered.Claim.Token,
+		AppID: "mobile-client", AppSecret: testSecret(31),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop := EnrollAppInput{
+		Token: "jwt:user-1", DeviceID: registered.DeviceID,
+		AppID: "desktop-client", AppSecret: testSecret(32),
+	}
+	result, err := service.EnrollApp(context.Background(), desktop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Broker.Username != "app:desktop-client" || result.ClaimState != ClaimReady {
+		t.Fatalf("EnrollApp() = %+v", result)
+	}
+	if broker.principals["app:desktop-client"] != desktop.AppSecret {
+		t.Fatal("desktop broker principal was not provisioned independently")
+	}
+	if _, ok := cloud.grants["desktop-client\x00"+registered.DeviceID]; !ok {
+		t.Fatal("desktop grant was not created")
+	}
+	if _, err := service.EnrollApp(context.Background(), desktop); err != nil {
+		t.Fatalf("same app credential retry must be idempotent: %v", err)
+	}
+	changed := desktop
+	changed.AppSecret = testSecret(33)
+	if _, err := service.EnrollApp(context.Background(), changed); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed secret error = %v, want conflict", err)
+	}
+	otherOwner := desktop
+	otherOwner.Token = "jwt:user-2"
+	if _, err := service.EnrollApp(context.Background(), otherOwner); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("other owner error = %v, want forbidden", err)
+	}
+}
+
+func TestDeviceSessionReportsAuthoritativeClaimState(t *testing.T) {
+	now := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	service, _, _, _ := newTestService(t, &now)
+	deviceSecret := testSecret(34)
+	registered, err := service.Register(context.Background(), RegisterInput{
+		DeviceID: "device-claim-status", DeviceName: "Workshop Laser", DeviceSecret: deviceSecret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unclaimed, err := service.OpenSession(context.Background(), OpenSessionInput{
+		DeviceID: registered.DeviceID, DeviceSecret: deviceSecret, BootID: "boot-unclaimed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unclaimed.ClaimState != ClaimUnclaimed || unclaimed.ClaimExpiresAt == nil || !unclaimed.ClaimExpiresAt.Equal(registered.Claim.ExpiresAt) {
+		t.Fatalf("unclaimed session status = %+v", unclaimed)
+	}
+	if _, err := service.Claim(context.Background(), ClaimInput{
+		Token: "jwt:user-1", DeviceID: registered.DeviceID, PIN: registered.Claim.PIN,
+		AppID: "claim-status-client", AppSecret: testSecret(35),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := service.OpenSession(context.Background(), OpenSessionInput{
+		DeviceID: registered.DeviceID, DeviceSecret: deviceSecret, BootID: "boot-claimed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.ClaimState != ClaimReady || claimed.ClaimExpiresAt != nil {
+		t.Fatalf("claimed session status = %+v", claimed)
 	}
 }
 

@@ -44,6 +44,40 @@ var onboardingSchema = []string{
 		updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_device_identities_owner ON device_identities(owner_user_id, device_id)`,
+	`CREATE TABLE IF NOT EXISTS device_app_credentials (
+		app_id TEXT PRIMARY KEY,
+		owner_user_id TEXT NOT NULL,
+		credential_salt BYTEA NOT NULL,
+		credential_hash BYTEA NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		UNIQUE(app_id, owner_user_id)
+	)`,
+	`CREATE TABLE IF NOT EXISTS device_app_enrollments (
+		app_id TEXT NOT NULL REFERENCES device_app_credentials(app_id) ON DELETE CASCADE,
+		device_id TEXT NOT NULL REFERENCES device_identities(device_id) ON DELETE CASCADE,
+		owner_user_id TEXT NOT NULL,
+		state TEXT NOT NULL CHECK (state IN ('pending', 'ready')),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		PRIMARY KEY (app_id, device_id),
+		FOREIGN KEY (app_id, owner_user_id)
+			REFERENCES device_app_credentials(app_id, owner_user_id) ON DELETE CASCADE
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_device_app_enrollments_owner_device
+		ON device_app_enrollments(owner_user_id, device_id)`,
+	`INSERT INTO device_app_credentials(app_id, owner_user_id, credential_salt, credential_hash)
+		SELECT app_id, owner_user_id, app_credential_salt, app_credential_hash
+		FROM device_identities
+		WHERE owner_user_id IS NOT NULL AND app_id IS NOT NULL
+		  AND app_credential_salt IS NOT NULL AND app_credential_hash IS NOT NULL
+		ON CONFLICT (app_id) DO NOTHING`,
+	`INSERT INTO device_app_enrollments(app_id, device_id, owner_user_id, state)
+		SELECT app_id, device_id, owner_user_id,
+			CASE WHEN claim_state='ready' THEN 'ready' ELSE 'pending' END
+		FROM device_identities
+		WHERE owner_user_id IS NOT NULL AND app_id IS NOT NULL
+		ON CONFLICT (app_id, device_id) DO NOTHING`,
 }
 
 type PostgresRepository struct{ pool *pgxpool.Pool }
@@ -145,6 +179,13 @@ func (r *PostgresRepository) Claim(ctx context.Context, mutation ClaimMutation) 
 		if identity.AppID != mutation.AppID || !sameBytes(identity.AppCredentialHash, mutation.AppCredentialHash) {
 			return Identity{}, ErrConflict
 		}
+		if err := ensureAppEnrollmentTx(ctx, tx, AppEnrollmentMutation{
+			DeviceID: mutation.DeviceID, UserID: mutation.UserID, AppID: mutation.AppID,
+			AppSecret: mutation.AppSecret, AppCredentialSalt: mutation.AppCredentialSalt,
+			AppCredentialHash: mutation.AppCredentialHash,
+		}); err != nil {
+			return Identity{}, err
+		}
 		return identity, tx.Commit(ctx)
 	}
 	if identity.ClaimFailures >= mutation.MaxFailures {
@@ -177,10 +218,91 @@ func (r *PostgresRepository) Claim(ctx context.Context, mutation ClaimMutation) 
 	if err != nil {
 		return Identity{}, err
 	}
+	if err := ensureAppEnrollmentTx(ctx, tx, AppEnrollmentMutation{
+		DeviceID: mutation.DeviceID, UserID: mutation.UserID, AppID: mutation.AppID,
+		AppSecret: mutation.AppSecret, AppCredentialSalt: mutation.AppCredentialSalt,
+		AppCredentialHash: mutation.AppCredentialHash,
+	}); err != nil {
+		return Identity{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Identity{}, err
 	}
 	return r.GetIdentity(ctx, mutation.DeviceID)
+}
+
+func (r *PostgresRepository) EnrollApp(ctx context.Context, mutation AppEnrollmentMutation) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	identity, err := scanIdentity(tx.QueryRow(ctx, identitySelect+` WHERE device_id=$1 FOR UPDATE`, mutation.DeviceID))
+	if err != nil {
+		return err
+	}
+	if identity.OwnerUserID != mutation.UserID {
+		return ErrForbidden
+	}
+	if identity.ProvisioningState != ProvisionReady || identity.ClaimState != ClaimReady {
+		return ErrForbidden
+	}
+	if err := ensureAppEnrollmentTx(ctx, tx, mutation); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func ensureAppEnrollmentTx(ctx context.Context, tx pgx.Tx, mutation AppEnrollmentMutation) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO device_app_credentials(app_id, owner_user_id, credential_salt, credential_hash)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (app_id) DO NOTHING`, mutation.AppID, mutation.UserID, mutation.AppCredentialSalt, mutation.AppCredentialHash)
+	if err != nil {
+		return err
+	}
+	var owner string
+	var salt, hash []byte
+	err = tx.QueryRow(ctx, `
+		SELECT owner_user_id, credential_salt, credential_hash
+		FROM device_app_credentials WHERE app_id=$1 FOR UPDATE`, mutation.AppID).Scan(&owner, &salt, &hash)
+	if err != nil {
+		return err
+	}
+	if owner != mutation.UserID || !verifyCredential(mutation.AppSecret, salt, hash) {
+		return ErrConflict
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO device_app_enrollments(app_id, device_id, owner_user_id, state)
+		VALUES ($1, $2, $3, 'pending')
+		ON CONFLICT (app_id, device_id) DO NOTHING`, mutation.AppID, mutation.DeviceID, mutation.UserID)
+	if err != nil {
+		return err
+	}
+	var enrollmentOwner string
+	if err := tx.QueryRow(ctx, `
+		SELECT owner_user_id FROM device_app_enrollments
+		WHERE app_id=$1 AND device_id=$2`, mutation.AppID, mutation.DeviceID).Scan(&enrollmentOwner); err != nil {
+		return err
+	}
+	if enrollmentOwner != mutation.UserID {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (r *PostgresRepository) SetAppEnrollmentReady(ctx context.Context, owner, appID, deviceID string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE device_app_enrollments SET state='ready', updated_at=now()
+		WHERE owner_user_id=$1 AND app_id=$2 AND device_id=$3`, owner, appID, deviceID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrForbidden
+	}
+	return nil
 }
 
 func (r *PostgresRepository) SetClaimReady(ctx context.Context, deviceID, owner string) error {

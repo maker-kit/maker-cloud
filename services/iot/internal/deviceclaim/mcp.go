@@ -25,6 +25,11 @@ func NewMCPHandler(service *Service) http.Handler {
 			result, err := service.Claim(ctx, input)
 			return toolResult(result, err)
 		})
+	mcp.AddTool(server, &mcp.Tool{Name: "device.enroll_app", Description: "为 JWT sub 已拥有的设备登记当前客户端独立 App 身份。"},
+		func(ctx context.Context, _ *mcp.CallToolRequest, input EnrollAppInput) (*mcp.CallToolResult, EnrollAppResult, error) {
+			result, err := service.EnrollApp(ctx, input)
+			return toolResult(result, err)
+		})
 	mcp.AddTool(server, &mcp.Tool{Name: "device.list", Description: "按 JWT sub 列出当前用户认领的设备。"},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input ListInput) (*mcp.CallToolResult, listOutput, error) {
 			items, err := service.List(ctx, input)
