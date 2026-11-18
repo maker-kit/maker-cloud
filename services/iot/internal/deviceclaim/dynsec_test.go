@@ -36,3 +36,13 @@ func TestPrincipalContractUsesOnlyExactTopics(t *testing.T) {
 		}
 	}
 }
+
+func TestClientHasRoleRequiresExactPrincipalAndRole(t *testing.T) {
+	body := []byte(`{"responses":[{"data":{"client":{"username":"app:test","roles":[{"rolename":"app:test","priority":-1}]}}}]}`)
+	if !clientHasRole(body, "app:test", "app:test") {
+		t.Fatal("existing role not detected")
+	}
+	if clientHasRole(body, "app:other", "app:test") || clientHasRole(body, "app:test", "app:other") {
+		t.Fatal("unrelated role accepted")
+	}
+}

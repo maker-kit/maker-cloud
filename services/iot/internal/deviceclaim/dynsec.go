@@ -81,14 +81,44 @@ func (p *DynSecProvisioner) EnsurePrincipal(ctx context.Context, kind, id, passw
 		{"command": "createRole", "rolename": role},
 		{"command": "addRoleACL", "rolename": role, "acltype": "publishClientSend", "topic": publishTopic, "allow": true, "priority": -1},
 		{"command": "addRoleACL", "rolename": role, "acltype": "subscribePattern", "topic": subscribeTopic, "allow": true, "priority": -1},
-		{"command": "addClientRole", "username": username, "rolename": role, "priority": -1},
 	}
 	for _, command := range commands {
 		if err := p.command(ctx, admin, responses, command); err != nil && !alreadyExists(err) {
 			return err
 		}
 	}
+	response, err := p.commandResponse(ctx, admin, responses, map[string]any{"command": "getClient", "username": username})
+	if err != nil {
+		return err
+	}
+	if !clientHasRole(response, username, role) {
+		return p.command(ctx, admin, responses, map[string]any{"command": "addClientRole", "username": username, "rolename": role, "priority": -1})
+	}
 	return nil
+}
+
+func clientHasRole(body []byte, username, role string) bool {
+	var envelope struct {
+		Responses []struct {
+			Data struct {
+				Client struct {
+					Username string `json:"username"`
+					Roles    []struct {
+						Role string `json:"rolename"`
+					} `json:"roles"`
+				} `json:"client"`
+			} `json:"data"`
+		} `json:"responses"`
+	}
+	if json.Unmarshal(body, &envelope) != nil || len(envelope.Responses) != 1 || envelope.Responses[0].Data.Client.Username != username {
+		return false
+	}
+	for _, r := range envelope.Responses[0].Data.Client.Roles {
+		if r.Role == role {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *DynSecProvisioner) roleExists(ctx context.Context, client mqtt.Client, responses <-chan []byte, role string) (bool, error) {
@@ -165,33 +195,38 @@ func (p *DynSecProvisioner) connect(ctx context.Context, username, password stri
 }
 
 func (p *DynSecProvisioner) command(ctx context.Context, client mqtt.Client, responses <-chan []byte, command map[string]any) error {
+	_, err := p.commandResponse(ctx, client, responses, command)
+	return err
+}
+
+func (p *DynSecProvisioner) commandResponse(ctx context.Context, client mqtt.Client, responses <-chan []byte, command map[string]any) ([]byte, error) {
 	correlation, err := newRandomToken(12)
 	if err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	command["correlationData"] = correlation
 	body, err := json.Marshal(map[string]any{"commands": []map[string]any{command}})
 	if err != nil {
-		return ErrInvalidArgument
+		return nil, ErrInvalidArgument
 	}
 	token := client.Publish(dynsecRequestTopic, 1, false, body)
 	if !waitMQTTToken(ctx, token, p.cfg.Timeout) || token.Error() != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	timer := time.NewTimer(p.cfg.Timeout)
 	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return ErrUnavailable
+			return nil, ErrUnavailable
 		case <-timer.C:
-			return ErrUnavailable
+			return nil, ErrUnavailable
 		case response := <-responses:
 			matched, responseErr := decodeDynSecResponse(response, correlation)
 			if !matched {
 				continue
 			}
-			return responseErr
+			return response, responseErr
 		}
 	}
 }
