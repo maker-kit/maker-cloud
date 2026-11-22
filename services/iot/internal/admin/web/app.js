@@ -5,6 +5,9 @@
   const appearanceKey = "cavo-cloud-admin-appearance-v1";
   const validThemes = new Set(["light", "dark"]);
   const paletteIDs = [
+    "laser",
+    "gradient",
+    "lavender",
     "tiffany",
     "orange",
     "apricot",
@@ -17,6 +20,10 @@
     "coral",
   ];
   const validPalettes = new Set(paletteIDs);
+  const paletteFills = new Map([
+    ["laser", "linear-gradient(90deg, #6C8CFF 0%, #B18CFF 100%)"],
+    ["gradient", "linear-gradient(90deg, #6C8CFF 0%, #B18CFF 55%, #FB7185 100%)"],
+  ]);
 
   const state = {
     view: "bindings",
@@ -136,15 +143,15 @@
   function readAppearance() {
     const appearance = {
       theme: "light",
-      palette: "tiffany",
-      colors: { light: "tiffany", dark: "tiffany" },
+      palette: "laser",
+      colors: { light: "laser", dark: "laser" },
     };
     try {
       const saved = JSON.parse(localStorage.getItem(appearanceKey));
       if (validThemes.has(saved?.theme)) appearance.theme = saved.theme;
       const legacyPalette = normalizePalette(saved?.palette);
       for (const mode of validThemes) {
-        appearance.colors[mode] = normalizePalette(saved?.colors?.[mode]) || legacyPalette || "tiffany";
+        appearance.colors[mode] = normalizePalette(saved?.colors?.[mode]) || legacyPalette || "laser";
       }
       appearance.palette = appearance.colors[appearance.theme];
     } catch (_) {
@@ -156,6 +163,7 @@
   function applyAppearance(appearance, save = false) {
     document.body.dataset.theme = appearance.theme;
     document.body.dataset.palette = appearance.palette;
+    document.body.style.setProperty("--action-fill", paletteFills.get(appearance.palette) || "var(--button)");
     $("#theme").value = appearance.theme;
     $("#palette").value = appearance.palette;
     if (!save) return;
