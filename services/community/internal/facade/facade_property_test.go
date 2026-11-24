@@ -240,16 +240,17 @@ func TestMetadataFacadeForwardsFiltersAndReturnsStructuredFields(t *testing.T) {
 	}
 }
 
-func TestArtifactDownloadFacadeKeepsObjectIdentityServerSide(t *testing.T) {
+func TestArtifactDownloadFacadeReturnsNoExplicitObjectFieldsAndPreservesSignedURL(t *testing.T) {
 	size, formatVersion := int64(140956), 4
 	digest := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	signedURL := "http://10.20.34.202:9000/iot-private/owners/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/11111111111111111111111111111111?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=opaque"
 	spy := &spyCore{downloadResult: work.ArtifactDownloadResult{
 		WorkID: "work-a",
 		Artifact: work.ArtifactRef{
 			URL: "cavo-object:owners/secret/object", Kind: "project", MimeType: "application/zip",
 			SHA256: digest, SizeBytes: &size, FormatVersion: &formatVersion,
 		},
-		Ticket: work.DownloadTicket{Method: "GET", URL: "https://objects.example/signed", ExpiresAt: time.Unix(1800000000, 0).UTC()},
+		Ticket: work.DownloadTicket{Method: "GET", URL: signedURL, ExpiresAt: time.Unix(1800000000, 0).UTC()},
 	}}
 	cs, closer := connectInMemoryForTesting(t, spy)
 	defer closer()
@@ -267,21 +268,22 @@ func TestArtifactDownloadFacadeKeepsObjectIdentityServerSide(t *testing.T) {
 	if len(calls) != 1 || calls[0].method != "DownloadArtifact" || calls[0].args[0] != "work-a" || calls[0].args[1] != "project" || calls[0].args[2] != digest {
 		t.Fatalf("calls = %+v", calls)
 	}
-	var output map[string]any
+	var output struct {
+		Artifact map[string]any `json:"artifact"`
+		Download struct {
+			URL string `json:"url"`
+		} `json:"download"`
+	}
 	decodeFacadeResult(t, result, &output)
-	raw, _ := json.Marshal(output)
-	if string(raw) == "" || containsJSONField(raw, "object_key") || containsJSONField(raw, "cavo-object") {
-		t.Fatalf("public output leaked stable object identity: %s", raw)
+	if _, exists := output.Artifact["url"]; exists {
+		t.Fatalf("artifact output contains a stable reference field: %+v", output.Artifact)
 	}
-}
-
-func containsJSONField(raw []byte, value string) bool {
-	for index := 0; index+len(value) <= len(raw); index++ {
-		if string(raw[index:index+len(value)]) == value {
-			return true
-		}
+	if _, exists := output.Artifact["object_key"]; exists {
+		t.Fatalf("artifact output contains object_key: %+v", output.Artifact)
 	}
-	return false
+	if output.Download.URL != signedURL {
+		t.Fatalf("signed URL changed: got %q want %q", output.Download.URL, signedURL)
+	}
 }
 
 func connectInMemoryForTesting(t *testing.T, core work.Work) (*mcp.ClientSession, func()) {

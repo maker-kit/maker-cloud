@@ -387,8 +387,8 @@ func (c *core) Get(ctx context.Context, workID string) (WorkDetail, error) {
 
 // DownloadArtifact re-reads the current Work, selects one exact registered
 // artifact, validates its persisted identity, and only then asks IoT for a
-// short-lived read ticket. Object keys and owner identities never cross the
-// public Community boundary.
+// short-lived read ticket. Public callers cannot submit owner/object keys or
+// receive the internal service credential; the signed URL is returned intact.
 func (c *core) DownloadArtifact(ctx context.Context, in ArtifactDownloadInput) (ArtifactDownloadResult, error) {
 	if strings.TrimSpace(in.WorkID) == "" ||
 		(in.ArtifactKind != "project" && in.ArtifactKind != "thumbnail") ||

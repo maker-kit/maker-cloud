@@ -194,8 +194,9 @@ community-service 单服务部署授权，本契约 review 不构成部署许可
 
 ### 3.6 公共产物读取票据
 
-公共客户端只经现有 Community MCP 调用 `work.artifact_download`，不得把 IoT owner、object key、
-`X-Iot-Owner-Id` 或 Community→IoT 内部凭据带到客户端：
+公共客户端只经现有 Community MCP 调用 `work.artifact_download`。请求不得提交 IoT owner、object key、
+`X-Iot-Owner-Id` 或 Community→IoT 内部凭据；响应也不另列 owner/object_key 字段，但必须原样返回既有
+S3 短期签名 URL：该 URL 的 path 可以包含稳定 object key，客户端不得改写其 scheme、host、path 或查询串。
 
 ```jsonc
 // input
@@ -225,7 +226,8 @@ community-service 单服务部署授权，本契约 review 不构成部署许可
 
 `format_version` 只在 project 响应中出现。`expires_at` 沿用 IoT 既有 UTC/RFC3339 票据格式。
 服务端每次请求都重新读取当前 Work，按 `kind + SHA-256` 精确选择唯一登记 artifact，再校验稳定引用、
-MIME、size、摘要形状及 project 版本；公共请求不接受 owner/object key，返回也不暴露稳定 object key。
+MIME、size、摘要形状及 project 版本；公共请求不接受 owner/object key，响应不新增独立稳定引用字段。
+`download.url` 沿用现有 S3 直签语义，可能在路径中体现稳定 key，必须完整透传以保持签名有效。
 删除后的 Work、当前已替换的 artifact、跨 Work 摘要拼接、重复 kind、非法/缺失 size 或摘要均不能进入签发链。
 
 MCP 错误沿现有核错误集合返回：
