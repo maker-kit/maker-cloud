@@ -8,6 +8,7 @@ LAN_COMPOSE_FILE="$SCRIPT_DIR/docker-compose.lan.yml"
 ENV_FILE="$SCRIPT_DIR/.demo-env"
 SECRET_FILE="$SCRIPT_DIR/secrets/broker_password.txt"
 ADMIN_SECRET_FILE="$SCRIPT_DIR/secrets/broker_admin_password.txt"
+COMMUNITY_ARTIFACT_SECRET_FILE="$SCRIPT_DIR/secrets/community_artifact_ticket_token.txt"
 
 USE_LAN=0
 case "${1:-}" in
@@ -210,6 +211,14 @@ chmod 600 "$TMP_ADMIN_SECRET"
 mv "$TMP_ADMIN_SECRET" "$ADMIN_SECRET_FILE"
 TMP_ADMIN_SECRET=
 chmod 600 "$ADMIN_SECRET_FILE"
+if [ ! -f "$COMMUNITY_ARTIFACT_SECRET_FILE" ]; then
+    TMP_COMMUNITY_ARTIFACT_SECRET=$(mktemp "$SCRIPT_DIR/secrets/.community_artifact_ticket_token.XXXXXX")
+    generate_password >"$TMP_COMMUNITY_ARTIFACT_SECRET"
+    chmod 600 "$TMP_COMMUNITY_ARTIFACT_SECRET"
+    mv "$TMP_COMMUNITY_ARTIFACT_SECRET" "$COMMUNITY_ARTIFACT_SECRET_FILE"
+    TMP_COMMUNITY_ARTIFACT_SECRET=
+fi
+chmod 600 "$COMMUNITY_ARTIFACT_SECRET_FILE"
 # 本轮不接登录，dev 签名 key 无持久化必要；只在当前脚本进程与 Compose 子进程间传递。
 USER_SIGNING_PRIVATE_KEY="${USER_SIGNING_PRIVATE_KEY:-$(openssl genpkey -algorithm ED25519 2>/dev/null)}"
 export USER_SIGNING_PRIVATE_KEY

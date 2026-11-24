@@ -23,6 +23,8 @@ type Work interface {
 	List(ctx context.Context, q ListQuery) (ListResult, error)
 	// Get 按 work_id 返回详情，不需身份。
 	Get(ctx context.Context, workID string) (WorkDetail, error)
+	// DownloadArtifact 只为当前公共 Work 已登记的精确产物签发短期只读票据。
+	DownloadArtifact(ctx context.Context, in ArtifactDownloadInput) (ArtifactDownloadResult, error)
 	// Delete 入参含 raw JWT 与 work_id。核内先验签取操作者 user_id，查归属，比对后删或拒。
 	Delete(ctx context.Context, token string, workID string) error
 }
@@ -33,11 +35,24 @@ type core struct {
 	clk      Clock
 	idgen    IDGenerator
 	assets   AssetInspector
+	tickets  ArtifactTicketIssuer
+}
+
+type CoreOption func(*core)
+
+func WithArtifactTicketIssuer(issuer ArtifactTicketIssuer) CoreOption {
+	return func(c *core) { c.tickets = issuer }
 }
 
 // NewWorkCore 是核的构造。依赖倒置的「倒」由组装点（cmd）注入实现完成。
-func NewWorkCore(repo Repository, verifier TokenVerifier, clk Clock, idgen IDGenerator, assets AssetInspector) Work {
-	return &core{repo: repo, verifier: verifier, clk: clk, idgen: idgen, assets: assets}
+func NewWorkCore(repo Repository, verifier TokenVerifier, clk Clock, idgen IDGenerator, assets AssetInspector, options ...CoreOption) Work {
+	c := &core{repo: repo, verifier: verifier, clk: clk, idgen: idgen, assets: assets}
+	for _, option := range options {
+		if option != nil {
+			option(c)
+		}
+	}
+	return c
 }
 
 // Publish 发布：验签取 user_id → 字段校验 → 签发 work_id → 落库。验签前置、失败不触达持久化。
@@ -368,6 +383,67 @@ func (c *core) Get(ctx context.Context, workID string) (WorkDetail, error) {
 		CreatedAt:       rec.CreatedAt,
 		UpdatedAt:       rec.UpdatedAt,
 	}, nil
+}
+
+// DownloadArtifact re-reads the current Work, selects one exact registered
+// artifact, validates its persisted identity, and only then asks IoT for a
+// short-lived read ticket. Object keys and owner identities never cross the
+// public Community boundary.
+func (c *core) DownloadArtifact(ctx context.Context, in ArtifactDownloadInput) (ArtifactDownloadResult, error) {
+	if strings.TrimSpace(in.WorkID) == "" ||
+		(in.ArtifactKind != "project" && in.ArtifactKind != "thumbnail") ||
+		!studioDigest.MatchString(in.ArtifactSHA256) || c.tickets == nil {
+		return ArtifactDownloadResult{}, ErrAssetUnavailable
+	}
+	rec, err := c.repo.FindByID(ctx, in.WorkID)
+	if err != nil {
+		return ArtifactDownloadResult{}, err
+	}
+	var selected *ArtifactRef
+	for index := range rec.Artifacts {
+		artifact := &rec.Artifacts[index]
+		if artifact.Kind != in.ArtifactKind {
+			continue
+		}
+		if selected != nil {
+			return ArtifactDownloadResult{}, ErrAssetUnavailable
+		}
+		selected = artifact
+	}
+	if selected == nil || selected.SHA256 != in.ArtifactSHA256 ||
+		!validDownloadArtifact(publicSupport(rec.Support), *selected) {
+		return ArtifactDownloadResult{}, ErrAssetUnavailable
+	}
+	objectKey, ok := strings.CutPrefix(selected.URL, "cavo-object:")
+	if !ok || objectKey == "" {
+		return ArtifactDownloadResult{}, ErrAssetUnavailable
+	}
+	ticket, err := c.tickets.IssueDownload(ctx, objectKey)
+	if err != nil || ticket.Method != "GET" || !validDownloadURL(ticket.URL) || !ticket.ExpiresAt.After(c.clk.Now()) {
+		return ArtifactDownloadResult{}, ErrAssetUnavailable
+	}
+	return ArtifactDownloadResult{WorkID: rec.WorkID, Artifact: *selected, Ticket: ticket}, nil
+}
+
+func validDownloadArtifact(support Support, artifact ArtifactRef) bool {
+	if !studioObjectRef.MatchString(artifact.URL) || !studioDigest.MatchString(artifact.SHA256) ||
+		artifact.SizeBytes == nil || *artifact.SizeBytes <= 0 {
+		return false
+	}
+	switch artifact.Kind {
+	case "project":
+		return support == SupportEditable && artifact.MimeType == "application/zip" &&
+			artifact.FormatVersion != nil && *artifact.FormatVersion > 0
+	case "thumbnail":
+		return (artifact.MimeType == "image/png" || artifact.MimeType == "image/jpeg") && artifact.FormatVersion == nil
+	default:
+		return false
+	}
+}
+
+func validDownloadURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil
 }
 
 func publicCategory(category Category) Category {

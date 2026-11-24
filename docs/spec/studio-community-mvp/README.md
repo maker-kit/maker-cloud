@@ -192,6 +192,58 @@ source_attribution? {
 该迁移允许旧二进制忽略新列；回滚服务不要求删除分类数据。`work.update` 是否上线仍服从独立的
 community-service 单服务部署授权，本契约 review 不构成部署许可。
 
+### 3.6 公共产物读取票据
+
+公共客户端只经现有 Community MCP 调用 `work.artifact_download`，不得把 IoT owner、object key、
+`X-Iot-Owner-Id` 或 Community→IoT 内部凭据带到客户端：
+
+```jsonc
+// input
+{
+  "work_id": "9356fe90-0e9d-4b0e-8781-bbbc9ca00bea",
+  "artifact_kind": "project", // 本轮仅 project / thumbnail
+  "artifact_sha256": "<work.get 返回的 64 位小写 SHA-256>"
+}
+
+// output
+{
+  "work_id": "9356fe90-0e9d-4b0e-8781-bbbc9ca00bea",
+  "artifact": {
+    "kind": "project",
+    "mime_type": "application/zip",
+    "sha256": "...",
+    "size_bytes": 140956,
+    "format_version": 4
+  },
+  "download": {
+    "method": "GET",
+    "url": "<短期签名 URL>",
+    "expires_at": "2026-11-24T08:00:00Z"
+  }
+}
+```
+
+`format_version` 只在 project 响应中出现。`expires_at` 沿用 IoT 既有 UTC/RFC3339 票据格式。
+服务端每次请求都重新读取当前 Work，按 `kind + SHA-256` 精确选择唯一登记 artifact，再校验稳定引用、
+MIME、size、摘要形状及 project 版本；公共请求不接受 owner/object key，返回也不暴露稳定 object key。
+删除后的 Work、当前已替换的 artifact、跨 Work 摘要拼接、重复 kind、非法/缺失 size 或摘要均不能进入签发链。
+
+MCP 错误沿现有核错误集合返回：
+
+| 情形 | 稳定错误 |
+| --- | --- |
+| Work 不存在、已删除或按当前可见性不可见 | `work: 作品不存在` (`ErrWorkNotFound`) |
+| artifact 缺失、kind/SHA 已变化、跨 Work 替换、登记元数据非法 | `work: 产物不可用或元数据不一致` (`ErrAssetUnavailable`) |
+| Community→IoT 内部签发不可用、对象不存在/无权、返回非 GET/非法 URL | `work: 产物不可用或元数据不一致` (`ErrAssetUnavailable`) |
+| IoT 返回的 `expires_at` 已到期或不晚于 Community 当前时间 | `work: 产物不可用或元数据不一致` (`ErrAssetUnavailable`) |
+
+内部签发复用 IoT `PresignDownload` 的 owner 检查、对象 Stat 与短期 GET 语义。IoT 只增加默认关闭的
+`POST /internal/v1/community-artifact-downloads`：调用方必须持有部署 secret，请求体只含由 Community
+服务器从登记引用解析出的 `object_key`；owner 固定取 IoT 部署配置，不能由请求覆盖。Community 是唯一
+Work 可见性和 artifact 登记授权决策点，IoT 不读取 Community 数据库、不把桶设为公开读，也不改变对象
+所有权。当前 demo owner 接缝只覆盖已登记在该 owner 下的候选公共产物；未来多 owner 发布仍需另行设计
+正式 owner 映射，不能扩宽本内部入口为客户端任意 owner/key 转签。
+
 ## 4. Qt 宿主最小门面
 
 QML 只绑定状态和发起意图。AccountSession、CommunityPort、AssetPort 以及 MCP/HTTP/JWT/预签名

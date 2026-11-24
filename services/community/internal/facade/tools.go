@@ -81,6 +81,32 @@ type workDetailIO struct {
 	UpdatedAt       time.Time            `json:"updated_at"`
 }
 
+type artifactDownloadIn struct {
+	WorkID         string `json:"work_id" jsonschema:"作品标识"`
+	ArtifactKind   string `json:"artifact_kind" jsonschema:"登记产物种类：project/thumbnail"`
+	ArtifactSHA256 string `json:"artifact_sha256" jsonschema:"work.get 返回的登记产物 SHA-256"`
+}
+
+type downloadableArtifactIO struct {
+	Kind          string `json:"kind"`
+	MimeType      string `json:"mime_type"`
+	SHA256        string `json:"sha256"`
+	SizeBytes     int64  `json:"size_bytes"`
+	FormatVersion *int   `json:"format_version,omitempty"`
+}
+
+type downloadTicketIO struct {
+	Method    string    `json:"method"`
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type artifactDownloadOut struct {
+	WorkID   string                 `json:"work_id"`
+	Artifact downloadableArtifactIO `json:"artifact"`
+	Download downloadTicketIO       `json:"download"`
+}
+
 type updateIn struct {
 	Token       string               `json:"token" jsonschema:"操作者 JWT"`
 	WorkID      string               `json:"work_id" jsonschema:"作品标识"`
@@ -165,6 +191,25 @@ func (s *MCPServer) handleGet(ctx context.Context, _ *mcp.CallToolRequest, in ge
 		Attribution:     fromAttribution(d.Attribution),
 		CreatedAt:       d.CreatedAt,
 		UpdatedAt:       d.UpdatedAt,
+	}, nil
+}
+
+func (s *MCPServer) handleArtifactDownload(ctx context.Context, _ *mcp.CallToolRequest, in artifactDownloadIn) (*mcp.CallToolResult, artifactDownloadOut, error) {
+	result, err := s.core.DownloadArtifact(ctx, work.ArtifactDownloadInput{
+		WorkID: in.WorkID, ArtifactKind: in.ArtifactKind, ArtifactSHA256: in.ArtifactSHA256,
+	})
+	if err != nil {
+		return errResult(err), artifactDownloadOut{}, nil
+	}
+	return nil, artifactDownloadOut{
+		WorkID: result.WorkID,
+		Artifact: downloadableArtifactIO{
+			Kind: result.Artifact.Kind, MimeType: result.Artifact.MimeType, SHA256: result.Artifact.SHA256,
+			SizeBytes: *result.Artifact.SizeBytes, FormatVersion: result.Artifact.FormatVersion,
+		},
+		Download: downloadTicketIO{
+			Method: result.Ticket.Method, URL: result.Ticket.URL, ExpiresAt: result.Ticket.ExpiresAt,
+		},
 	}, nil
 }
 

@@ -115,6 +115,26 @@ type WorkDetail struct {
 	UpdatedAt       time.Time
 }
 
+// ArtifactDownloadInput identifies one artifact already registered on a public Work.
+// The caller never supplies an object key or owner identity.
+type ArtifactDownloadInput struct {
+	WorkID         string
+	ArtifactKind   string
+	ArtifactSHA256 string
+}
+
+type DownloadTicket struct {
+	Method    string    `json:"method"`
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type ArtifactDownloadResult struct {
+	WorkID   string
+	Artifact ArtifactRef
+	Ticket   DownloadTicket
+}
+
 // WorkRecord 是持久化视图（核与 Repository 之间的数据契约）。
 type WorkRecord struct {
 	WorkID          string

@@ -36,6 +36,7 @@ func (s *MCPServer) buildServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.publish", Description: "发布作品"}, s.handlePublish)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.list", Description: "检索作品列表"}, s.handleList)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.get", Description: "查看作品详情"}, s.handleGet)
+	mcp.AddTool(srv, &mcp.Tool{Name: "work.artifact_download", Description: "读取已发布作品的登记产物"}, s.handleArtifactDownload)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.update", Description: "更新自己发布的作品"}, s.handleUpdate)
 	mcp.AddTool(srv, &mcp.Tool{Name: "work.delete", Description: "删除自己发布的作品"}, s.handleDelete)
 

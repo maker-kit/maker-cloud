@@ -26,6 +26,12 @@ type AssetInspector interface {
 	Inspect(ctx context.Context, artifact ArtifactRef) error
 }
 
+// ArtifactTicketIssuer exchanges one server-selected stable object key for a
+// short-lived read-only ticket over the trusted Community -> IoT service path.
+type ArtifactTicketIssuer interface {
+	IssueDownload(ctx context.Context, objectKey string) (DownloadTicket, error)
+}
+
 // TokenVerifier 是验签替换点——只验签、无签发（与 user 的 TokenSigner 的本质差异）。
 type TokenVerifier interface {
 	// Verify 用注入的 Ed25519 公钥按身份契约本地验证签名与有效期，通过返回 Claims；

@@ -37,6 +37,7 @@ import (
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin/userclient"
 	iotauth "github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/auth"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/communityartifact"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/deviceclaim"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/photo"
 )
@@ -88,6 +89,13 @@ func run() error {
 	defer photoRepo.Close()
 	photoService := photo.NewService(photoRepo, cloud, objects)
 	boundCloud := photo.NewBindingAwareCloud(cloud, photoService)
+	var communityArtifactHTTP http.Handler
+	if cfg.CommunityArtifactToken != "" {
+		communityArtifactHTTP, err = communityartifact.NewHandler(boundCloud, cfg.CommunityArtifactOwner, cfg.CommunityArtifactToken)
+		if err != nil {
+			return err
+		}
+	}
 
 	var deviceHTTP, deviceMCP http.Handler
 	var userVerifier deviceclaim.TokenVerifier
@@ -168,7 +176,7 @@ func run() error {
 	if cfg.AdminUserMCPURL != "" {
 		users = userclient.NewMCPDirectory(cfg.AdminUserMCPURL)
 	}
-	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, onboardingAdmin, photoHTTP, deviceHTTP, deviceMCP)
+	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, onboardingAdmin, photoHTTP, deviceHTTP, deviceMCP, communityArtifactHTTP)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -221,6 +229,8 @@ type config struct {
 	DeviceClaimTTL            time.Duration
 	DeviceSessionTTL          time.Duration
 	DevicePresenceTTL         time.Duration
+	CommunityArtifactOwner    string
+	CommunityArtifactToken    string
 }
 
 // loadConfig 从环境变量读取配置并做 prod 暴露面校验。
@@ -253,6 +263,18 @@ func loadConfig() (config, error) {
 		DeviceClaimTTL:            envDuration("IOT_DEVICE_CLAIM_TTL", 10*time.Minute),
 		DeviceSessionTTL:          envDuration("IOT_DEVICE_SESSION_TTL", 24*time.Hour),
 		DevicePresenceTTL:         envDuration("IOT_DEVICE_PRESENCE_TTL", 45*time.Second),
+		CommunityArtifactOwner:    strings.TrimSpace(os.Getenv("IOT_COMMUNITY_ARTIFACT_OWNER_ID")),
+	}
+	communityTokenFile := strings.TrimSpace(os.Getenv("IOT_COMMUNITY_ARTIFACT_TOKEN_FILE"))
+	if (communityTokenFile == "") != (c.CommunityArtifactOwner == "") {
+		return config{}, errors.New("IOT community artifact owner and token file must be configured together")
+	}
+	if communityTokenFile != "" {
+		token, err := readSecretFile("IOT_COMMUNITY_ARTIFACT_TOKEN_FILE")
+		if err != nil {
+			return config{}, err
+		}
+		c.CommunityArtifactToken = token
 	}
 
 	if strings.TrimSpace(c.DatabaseURL) == "" {
@@ -320,7 +342,7 @@ func (c config) channelConfig() channel.MQTTConfig {
 	}
 }
 
-func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, onboarding admin.OnboardingDirectory, photos, devices, deviceMCP http.Handler) http.Handler {
+func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, onboarding admin.OnboardingDirectory, photos, devices, deviceMCP, communityArtifacts http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	if enableAdmin {
 		adminService := admin.NewService(service, users, onboarding)
@@ -346,6 +368,9 @@ func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mc
 	}
 	if deviceMCP != nil {
 		mux.Handle("/devices/mcp", deviceMCP)
+	}
+	if communityArtifacts != nil {
+		mux.Handle("POST /internal/v1/community-artifact-downloads", communityArtifacts)
 	}
 	mux.Handle("/", httpfacade.New(service, auth))
 	mux.Handle(mcpPath, mcpfacade.New(service, auth))

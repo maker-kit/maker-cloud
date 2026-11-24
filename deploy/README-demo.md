@@ -96,6 +96,7 @@ camera 是独立 MQTT principal，但与主设备同 owner；不会建立 `demo-
   COMMUNITY_VERIFICATION_PUBLIC_KEY="$COMMUNITY_VERIFICATION_PUBLIC_KEY" \
   COMMUNITY_ASSET_API_URL=http://127.0.0.1:8080 \
   COMMUNITY_ASSET_OWNER_ID=demo-owner \
+  COMMUNITY_ARTIFACT_TICKET_TOKEN_FILE=../../deploy/secrets/community_artifact_ticket_token.txt \
   go run ./cmd/community-service)
 
 # 仅在停掉旧 iot-server 后做单实例替换；不得与共享 broker 上的旧 relay 并行运行。
@@ -108,6 +109,8 @@ camera 是独立 MQTT principal，但与主设备同 owner；不会建立 `demo-
   IOT_BROKER_URL="$IOT_TEST_BROKER_URL" \
   IOT_BROKER_USERNAME="$IOT_TEST_CLOUD_USER" \
   IOT_BROKER_PASSWORD_FILE=../../deploy/secrets/broker_password.txt \
+  IOT_COMMUNITY_ARTIFACT_OWNER_ID=demo-owner \
+  IOT_COMMUNITY_ARTIFACT_TOKEN_FILE=../../deploy/secrets/community_artifact_ticket_token.txt \
   IOT_S3_ENDPOINT="$IOT_TEST_S3_ENDPOINT" \
   IOT_S3_BUCKET="$IOT_TEST_S3_BUCKET" \
   IOT_S3_PATH_STYLE=true \
@@ -152,6 +155,8 @@ Mac 防火墙若弹出网络访问提示，只放行 Docker 的局域网入站�
 - community 只接收由该私钥即时导出的 Ed25519 公钥；MCP 只映射 `127.0.0.1:8082`。
 - community 严格发布/更新经 `COMMUNITY_ASSET_API_URL` 复用现有 file download ticket，实际核对对象
   MIME、字节数与 SHA-256；demo owner 明确为 `demo-owner`，不代表生产身份映射。
+- `community_artifact_ticket_token.txt` 仅在 Community 与 IoT 容器间共享，用于已登记公共 artifact 的
+  内部短期 GET 签发；不写入 `.demo-env`、不传给 Studio 客户端，也不替代用户 JWT。
 - dynsec admin 只存在于 Mosquitto 容器环境，不进入 cloud 业务核。
 - HTTP/MCP 仍只监听 `127.0.0.1:8080`，LAN 覆盖不会改变这一点。
 - user MCP 只映射 `127.0.0.1:8081`；管理页 URL 为 `http://127.0.0.1:8080/admin/`。

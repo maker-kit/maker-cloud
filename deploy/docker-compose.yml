@@ -123,6 +123,9 @@ services:
       COMMUNITY_VERIFICATION_PUBLIC_KEY: "${COMMUNITY_VERIFICATION_PUBLIC_KEY:?COMMUNITY_VERIFICATION_PUBLIC_KEY is required}"
       COMMUNITY_ASSET_API_URL: "http://iot-server:8080"
       COMMUNITY_ASSET_OWNER_ID: "demo-owner"
+      COMMUNITY_ARTIFACT_TICKET_TOKEN_FILE: "/run/secrets/community_artifact_ticket_token"
+    secrets:
+      - community_artifact_ticket_token
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8082/healthz"]
       interval: 5s
@@ -239,12 +242,15 @@ services:
       AWS_SECRET_ACCESS_KEY: "dev-minio-pass"
       IOT_PRESIGN_DEFAULT_TTL: "15m"
       IOT_PRESIGN_MAX_TTL: "60m"
+      IOT_COMMUNITY_ARTIFACT_OWNER_ID: "demo-owner"
+      IOT_COMMUNITY_ARTIFACT_TOKEN_FILE: "/run/secrets/community_artifact_ticket_token"
       # 本机 demo 部署显式开启；代码默认关闭，prod 配置会拒绝开启。
       IOT_ADMIN_ENABLED: "true"
       IOT_ADMIN_USER_MCP_URL: "http://user-service:8081"
     secrets:
       - broker_password
       - broker_admin_password
+      - community_artifact_ticket_token
     restart: unless-stopped
 
 # dev 用一次性生成的 broker 密码文件（示例值），prod 改为 orchestrator secret。
@@ -253,6 +259,8 @@ secrets:
     file: ./secrets/broker_password.txt
   broker_admin_password:
     file: ./secrets/broker_admin_password.txt
+  community_artifact_ticket_token:
+    file: ./secrets/community_artifact_ticket_token.txt
 
 volumes:
   broker-dynsec:

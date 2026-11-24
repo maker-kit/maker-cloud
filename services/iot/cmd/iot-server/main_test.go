@@ -78,6 +78,8 @@ func setMinimalConfigEnv(t *testing.T) {
 		"IOT_DEVICE_CLAIM_TTL",
 		"IOT_DEVICE_SESSION_TTL",
 		"IOT_DEVICE_PRESENCE_TTL",
+		"IOT_COMMUNITY_ARTIFACT_OWNER_ID",
+		"IOT_COMMUNITY_ARTIFACT_TOKEN_FILE",
 	} {
 		t.Setenv(key, "")
 	}
@@ -135,7 +137,7 @@ func TestLoadConfigRejectsUnsafeMCPPath(t *testing.T) {
 }
 
 func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil, nil, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", true, nil, nil, nil, nil, nil, nil)
 	cases := []struct {
 		name   string
 		method string
@@ -160,7 +162,7 @@ func TestPublicHandlerExposesHTTPMCPHealthAndDevAdmin(t *testing.T) {
 }
 
 func TestPublicHandlerHidesAdminOutsideDev(t *testing.T) {
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, nil, nil, nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/", nil))
 	if rec.Code != http.StatusNotFound {
@@ -172,7 +174,7 @@ func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.
 	photoHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 	})
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, photoHandler, nil, nil)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, photoHandler, nil, nil, nil)
 
 	photoRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(photoRecorder, httptest.NewRequest(http.MethodPost, "/v1/cameras", nil))
@@ -189,7 +191,7 @@ func TestPublicHandlerRoutesPhotoEndpointsWithoutReplacingExistingV1(t *testing.
 
 func TestPublicHandlerKeepsOnboardingSeparateFromLegacyDeviceRoutes(t *testing.T) {
 	deviceHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) })
-	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, deviceHandler, deviceHandler)
+	handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, deviceHandler, deviceHandler, nil)
 
 	newRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(newRecorder, httptest.NewRequest(http.MethodPost, "/v1/device-registrations", nil))
@@ -213,7 +215,7 @@ func TestPublicHandlerKeepsOnboardingSeparateFromLegacyDeviceRoutes(t *testing.T
 func TestRealUserFileTicketsUseJWTSubjectWithoutHeaderDowngrade(t *testing.T) {
 	cloud := &fileTicketCloud{}
 	authenticator := iotauth.NewOwnerAuthenticator(fileTicketVerifier{})
-	handler := newPublicHandler(cloud, authenticator, "/mcp", false, nil, nil, nil, nil, nil)
+	handler := newPublicHandler(cloud, authenticator, "/mcp", false, nil, nil, nil, nil, nil, nil)
 
 	upload := httptest.NewRequest(http.MethodPost, "/v1/files/uploads", strings.NewReader(`{"content_type":"application/octet-stream"}`))
 	upload.Header.Set("Content-Type", "application/json")
@@ -306,6 +308,29 @@ func TestLoadConfigRejectsAdminUserURLOutsideDev(t *testing.T) {
 	_, err := loadConfig()
 	if err == nil || !strings.Contains(err.Error(), "IOT_ADMIN_ENABLED is dev-only") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLoadConfigRequiresCompleteCommunityArtifactTrustPair(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("IOT_COMMUNITY_ARTIFACT_OWNER_ID", "demo-owner")
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "configured together") {
+		t.Fatalf("error = %v, want incomplete trust pair rejection", err)
+	}
+
+	setMinimalConfigEnv(t)
+	secretFile := filepath.Join(t.TempDir(), "community-ticket")
+	if err := os.WriteFile(secretFile, []byte("service-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("IOT_COMMUNITY_ARTIFACT_OWNER_ID", "demo-owner")
+	t.Setenv("IOT_COMMUNITY_ARTIFACT_TOKEN_FILE", secretFile)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CommunityArtifactOwner != "demo-owner" || cfg.CommunityArtifactToken != "service-secret" {
+		t.Fatalf("community artifact config = owner %q token %q", cfg.CommunityArtifactOwner, cfg.CommunityArtifactToken)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"pgregory.net/rapid"
@@ -14,13 +15,14 @@ import (
 
 // spyCore 是 work.Work 的间谍实现：记录调用与原始入参，自身不做业务判定。
 type spyCore struct {
-	mu          sync.Mutex
-	calls       []call
-	lastList    work.ListQuery
-	lastPublish work.PublishInput
-	lastUpdate  work.UpdateInput
-	listResult  work.ListResult
-	getResult   work.WorkDetail
+	mu             sync.Mutex
+	calls          []call
+	lastList       work.ListQuery
+	lastPublish    work.PublishInput
+	lastUpdate     work.UpdateInput
+	listResult     work.ListResult
+	getResult      work.WorkDetail
+	downloadResult work.ArtifactDownloadResult
 }
 
 type call struct {
@@ -55,6 +57,10 @@ func (s *spyCore) Get(_ context.Context, workID string) (work.WorkDetail, error)
 		result.WorkID = workID
 	}
 	return result, nil
+}
+func (s *spyCore) DownloadArtifact(_ context.Context, in work.ArtifactDownloadInput) (work.ArtifactDownloadResult, error) {
+	s.record("DownloadArtifact", in.WorkID, in.ArtifactKind, in.ArtifactSHA256)
+	return s.downloadResult, nil
 }
 func (s *spyCore) Update(_ context.Context, token, workID string, in work.UpdateInput) (work.UpdateResult, error) {
 	s.record("Update", token, workID, in.Title)
@@ -232,6 +238,50 @@ func TestMetadataFacadeForwardsFiltersAndReturnsStructuredFields(t *testing.T) {
 	if detail.Category != "glass" || detail.Support != "inspiration" || detail.Attribution == nil || detail.Attribution.Creator != "Maker" {
 		t.Fatalf("detail output = %+v", detail)
 	}
+}
+
+func TestArtifactDownloadFacadeKeepsObjectIdentityServerSide(t *testing.T) {
+	size, formatVersion := int64(140956), 4
+	digest := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	spy := &spyCore{downloadResult: work.ArtifactDownloadResult{
+		WorkID: "work-a",
+		Artifact: work.ArtifactRef{
+			URL: "cavo-object:owners/secret/object", Kind: "project", MimeType: "application/zip",
+			SHA256: digest, SizeBytes: &size, FormatVersion: &formatVersion,
+		},
+		Ticket: work.DownloadTicket{Method: "GET", URL: "https://objects.example/signed", ExpiresAt: time.Unix(1800000000, 0).UTC()},
+	}}
+	cs, closer := connectInMemoryForTesting(t, spy)
+	defer closer()
+	result, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "work.artifact_download", Arguments: map[string]any{
+			"work_id": "work-a", "artifact_kind": "project", "artifact_sha256": digest,
+		},
+	})
+	if err != nil || result.IsError {
+		t.Fatalf("work.artifact_download = %+v err=%v", result, err)
+	}
+	spy.mu.Lock()
+	calls := append([]call(nil), spy.calls...)
+	spy.mu.Unlock()
+	if len(calls) != 1 || calls[0].method != "DownloadArtifact" || calls[0].args[0] != "work-a" || calls[0].args[1] != "project" || calls[0].args[2] != digest {
+		t.Fatalf("calls = %+v", calls)
+	}
+	var output map[string]any
+	decodeFacadeResult(t, result, &output)
+	raw, _ := json.Marshal(output)
+	if string(raw) == "" || containsJSONField(raw, "object_key") || containsJSONField(raw, "cavo-object") {
+		t.Fatalf("public output leaked stable object identity: %s", raw)
+	}
+}
+
+func containsJSONField(raw []byte, value string) bool {
+	for index := 0; index+len(value) <= len(raw); index++ {
+		if string(raw[index:index+len(value)]) == value {
+			return true
+		}
+	}
+	return false
 }
 
 func connectInMemoryForTesting(t *testing.T, core work.Work) (*mcp.ClientSession, func()) {

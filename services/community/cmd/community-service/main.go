@@ -47,8 +47,12 @@ func main() {
 	if err != nil {
 		log.Fatalf("community-service 启动失败（对象检查）: %v", err)
 	}
+	tickets, err := asset.NewTicketIssuer(cfg.AssetAPIURL, cfg.ArtifactTicketToken, cfg.AssetTimeout)
+	if err != nil {
+		log.Fatalf("community-service 启动失败（公共产物票据）: %v", err)
+	}
 
-	core := work.NewWorkCore(repo, verifier, clk, work.UUIDGenerator{}, assets)
+	core := work.NewWorkCore(repo, verifier, clk, work.UUIDGenerator{}, assets, work.WithArtifactTicketIssuer(tickets))
 	server := facade.NewMCPServer(core)
 
 	log.Printf("community-service 监听 %s（TLS=%v）", cfg.ListenAddr, cfg.TLS)
