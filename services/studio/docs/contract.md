@@ -1,219 +1,156 @@
-# Cloud Studio host contract v1 (proposed)
+# Browser cloud integration contract v1 (proposed)
 
-Status: architecture handoff only. No Cloud Studio host is implemented or
-deployed by this document. The existing CAM service is not a complete Studio
-backend.
+Status: integration handoff only. No new Cloud Studio, Agent engine, cloud
+project space or deployment is created by this document.
 
-## Reuse boundary
+## Authority boundary
 
-The recommended host is an isolated Node.js 22 process that imports the
-platform-neutral modules from `desktop-studio/electron/services`. One host owns
-one active Cloud Studio session and constructs the existing `Application` with
-server-controlled implementations of `native`, `storageRoot`, `emit`,
-`renderInk`, `inspectImage`, `secureStore`, `fetchImpl`, and `deviceTransport`.
+The browser owns the editable project through the local maker-sdk/WASM worker.
+Local storage owns project persistence, scene and mesh data, transactions,
+undo/redo and project epoch/revision. None of those facts require a cloud
+account or cloud workspace.
 
-The host must use the existing Node-API bridge and the formal maker-sdk,
-mako-core and IoT libraries. Go and browser JavaScript do not reimplement CAD,
-transactions, CAM, proposal Apply, Agent tool dispatch or device state
-machines. The public HTTP/MCP facade is a bounded adapter around Application;
-it is not a raw `Application.request(method,args)` tunnel.
+Cloud remains limited to existing product services:
 
-The current Electron modules require these minimal changes by their existing
-owner before reuse:
+- the sibling `mako-cloud` service with its native mako-core runtime for Agent
+  sessions, model calls, events, approval and cancellation;
+- Community public list/detail and registered artifact reads;
+- IoT identity, object tickets, device relay and authoritative device state;
+- Cloud CAM for an explicitly requested frozen compute task.
 
-- inject font, examples, artwork catalog, development service configuration
-  and native addon paths instead of resolving repository/Electron paths inside
-  `Application.initialize` and `native-runtime.mjs`;
-- support Linux `.so` runtime paths while retaining the existing injectable
-  maker/core/iot library map;
-- keep `hostPath`, recent roots and local font paths trusted-host-only inputs;
-  the Cloud facade must never accept those fields from a browser;
-- expose a host shutdown/drain result so the supervisor does not release a
-  process while SDK tasks, Agent tools or an authoritative device job remain
-  unresolved.
+The Agent session is not a CAD project session. `mako-cloud` must not receive a
+host path, own a maker-sdk project handle, persist a Cavo project archive or
+become the authority for browser project revision. Its browser-local CAD host
+tool bridge is owned by the existing `mako-cloud` workstream and is not
+reimplemented in maker-cloud.
 
-No other domain rewrite is required for the first host proof.
+## Browser transport
 
-## Session ownership and lifecycle
+Production should expose a same-origin HTTPS facade. Development uses explicit
+origin configuration or local dev-server proxies; wildcard credentialed CORS
+is not allowed. Internal service secrets, object-store credentials, broker
+credentials and model keys are never shipped in JavaScript or logged.
 
-`POST /v1/studio/sessions` creates a session. The request is:
+Public Community reads do not require login. Agent, publishing and owner-scoped
+IoT operations retain their existing authentication requirements. Anonymous
+local creation remains available and isolated in browser storage.
 
-```json
-{"schema_version":1,"client_instance_id":"browser-generated-uuid"}
-```
+## Agent via mako-cloud
 
-The response is:
+The approved Agent backend is the existing sibling service at mako-cloud commit
+`3432f3a`, not a new maker-cloud service. Its current HTTP/SSE surface is:
 
-```json
-{
-  "session_id":"studio_opaque",
-  "epoch":"opaque",
-  "state":"ready",
-  "event_cursor":0,
-  "expires_at":"RFC3339 UTC"
-}
-```
+- `POST /v1/sessions` with `Idempotency-Key`;
+- `GET /v1/sessions/{id}`;
+- `POST /v1/sessions/{id}/inputs` with `Idempotency-Key`;
+- `GET /v1/sessions/{id}/events` using SSE and `Last-Event-ID`;
+- `POST /v1/sessions/{id}/decisions`;
+- `POST /v1/sessions/{id}/cancel`.
 
-Production returns the session credential only as a `Secure`, `HttpOnly`,
-`SameSite=Strict` cookie. Authenticated sessions are additionally bound to the
-verified user `sub`. Anonymous sessions receive a random 256-bit owner secret;
-only its digest is retained by the supervisor. Session IDs alone never grant
-access.
+Its MCP facade maps the same application service through
+`mako_cloud_session_create/send/events/decide/cancel`. The browser consumes
+ordered Core events from mako-cloud and never interprets an `action_request` as
+permission to mutate CAD. Only the formal mako-core host-tool call delivered by
+the mako-cloud browser bridge may request an operation from the local WASM
+worker. The bridge must bind run/request/operation identifiers to the browser's
+project ID, epoch and expected revision, and it must not replay an uncertain
+side effect after disconnect or cancellation.
 
-Each session owns:
+CAD success is reported back only after the local maker-sdk transaction returns
+the confirmed revision. Failed, late, duplicate or cancelled tool results do
+not advance model-visible project facts. The exact host-tool transport is being
+implemented in the mako-cloud repository; this maker-cloud contract does not
+invent a parallel Core bridge.
 
-- a mode `0700` storage root and server-generated project directories;
-- one `Application`, maker-sdk project handles and mako-core engine contexts;
-- a monotonically increasing event sequence and one command idempotency table;
-- device recovery state, but never a claim that a command ACK is a terminal
-  device state.
+Mako-cloud owns model credentials and injects them into native mako-core. Keys
+do not enter the PWA, CAD archive, SSE payload or logs. The current service uses
+a configured bearer token and local owner identity; exposing it to a browser
+requires the approved same-origin authentication adapter. A shared service
+bearer must not be embedded in JavaScript.
 
-An active process lease is 30 minutes idle and may be renewed up to an 8-hour
-session maximum. Authenticated project archives may outlive a process lease;
-anonymous storage is deleted after the maximum lease unless explicitly
-exported. Rehydration opens the canonical server-owned project root and creates
-a new `epoch`; browser commands from an earlier epoch are rejected. A process
-with an unresolved Agent tool, SDK mutation or device job is drained or marked
-recovery-required, not silently recycled.
+## Community
 
-`DELETE /v1/studio/sessions/{session_id}` requests shutdown. It returns 202
-while work is draining and 409 when an authoritative device terminal state is
-still unknown. It never manufactures completion.
+The existing Community service is Streamable HTTP MCP. The browser uses the
+standard initialize/session flow and these tools:
 
-## Project input and assets
+1. `work.list({limit,offset})` for cards and registered thumbnail metadata.
+2. `work.get({work_id})` for current detail and artifact identities.
+3. `work.artifact_download({work_id,artifact_kind,artifact_sha256})` for a
+   short-lived GET URL to the currently registered `project` or `thumbnail`.
 
-Browsers do not submit filesystem paths or arbitrary URLs.
+The browser never submits an IoT owner, object key or arbitrary URL to
+`work.artifact_download`. It passes the work ID plus kind and SHA returned by
+the current public Work. Deleted, hidden, replaced or mismatched artifacts are
+rejected by Community.
 
-- `POST /v1/studio/sessions/{session_id}/projects` with
-  `{"schema_version":1,"kind":"new","title":"..."}` creates a project.
-- The `kind:"archive"` form accepts only
-  `{"object_ref":"opaque","sha256":"sha256:...","size_bytes":...}`. The
-  supervisor resolves and copies the controlled object into the session root,
-  then calls the existing archive import path with the generated host path.
-- `POST /v1/studio/sessions/{session_id}/uploads` streams a bounded image/font
-  input into a quarantine object and returns an opaque `upload_id`. Commands
-  may reference that ID; they cannot supply its path.
-- `GET /v1/studio/sessions/{session_id}/assets/{asset_id}` returns only an
-  SDK/host-registered mesh, preview or scene asset after ownership and hash
-  checks. Asset IDs are not paths.
+For thumbnails, both registered PNG and JPEG MIME types must be preserved. The
+browser fetches the signed URL without rewriting its origin, checks HTTP 200,
+declared MIME, byte size and SHA-256, then decodes the image. Object-store CORS
+must explicitly allow GET from the production PWA origin. A signed URL is
+short-lived and must not be persisted as the artifact identity.
 
-## Command contract
+An editable project is downloaded only when the Work has a registered project
+artifact and supported format. The verified bytes are imported into the local
+maker-sdk/WASM worker; Community does not become an editor or project store.
 
-`POST /v1/studio/sessions/{session_id}/commands/{command}` is the only browser
-mutation entrance:
+## Cloud CAM
 
-```json
-{
-  "schema_version":1,
-  "command_id":"client-idempotency-key",
-  "project":{"project_id":"...","epoch":"...","expected_revision":12},
-  "arguments":{}
-}
-```
+Cloud CAM is opt-in compute. The user first freezes a local archive and chooses
+cloud CAM; background edits do not silently upload a project.
 
-Responses contain `command_id`, `state`, and the confirmed project
-`revision`. The same command ID and canonical input returns the recorded
-result; changed input returns 409. SDK conflict/cancel/unavailable errors keep
-their stable category and never trigger automatic replay.
+The minimal browser sequence is:
 
-The v1 allowlist maps to existing Application/domain operations:
+1. `POST /v1/cam/archives` with raw `.cavo` bytes and
+   `Content-Type: application/vnd.cavo.project+zip`.
+2. Use the returned server-generated `object_ref`, SHA-256, size and MIME in
+   `POST /v1/cam/jobs` with the frozen head/revision and strict
+   `panelLayoutId | surfaceBindingId` request.
+3. Poll `GET /v1/cam/jobs/{job_id}` or use `cam.job.get`.
+4. Cancel through `POST /v1/cam/jobs/{job_id}/cancel` or `cam.job.cancel`.
+5. Download only the verified plan/preview/job paths returned by a succeeded
+   task and recheck size/SHA/MIME in the browser.
 
-- project: create/import/snapshot, save, check, undo, redo, select, view;
-- artwork: text, transform, properties, batch, trace, ink and controlled image
-  import by `upload_id`;
-- furniture/layout/model/glass: only operations already implemented by the
-  existing Application and formal SDK;
-- proposal: generate, apply and reject with the existing source epoch/revision
-  checks;
-- Agent: start, stop and new conversation;
-- device: connect/sync/prepare/start/stop with the existing explicit
-  confirmation and recovery state machine.
+The raw archive route is disabled unless `CAM_BROWSER_UPLOAD_ENABLED=1`. Local
+development keeps it on loopback behind a PWA dev proxy. Production must put a
+same-origin identity facade in front of it and scope archive/job IDs to the
+verified user or isolated anonymous browser session. The bare internal route
+must not be anonymously exposed to the internet.
 
-`studio.open`, `studio.relocate`, `studio.cover`, `studio.export`,
-`studio.import`, `artwork.image` and any other method carrying `hostPath` are
-not public command names. The adapter may call them only after resolving a
-server-owned object/upload to a canonical path below the session root.
+Uploaded archives and terminal artifacts are short-lived task inputs/results,
+not a cloud project library. Retention and cleanup are deployment policy; the
+browser remains the durable project authority.
 
-## Scene and event channel
+## IoT
 
-`GET /v1/studio/sessions/{session_id}` returns the latest bounded workspace,
-tabs, connection state and event cursor. Large mesh/preview bytes remain asset
-references.
+Existing account and onboarding HTTP/MCP routes remain authoritative for
+device ownership, grants, sessions and presence. Real user ownership comes
+from the verified JWT subject; an invalid bearer token never falls back to a
+dev owner header. Internal Community/IoT ticket tokens and broker credentials
+never enter the browser.
 
-`GET /v1/studio/sessions/{session_id}/events?after={sequence}` is an
-`text/event-stream` channel. Each event has:
+Device job execution remains explicit:
 
-```json
-{
-  "schema_version":1,
-  "sequence":42,
-  "type":"workspace|tabs|agent|device|camera|command",
-  "session_id":"studio_opaque",
-  "project_id":"optional",
-  "epoch":"optional",
-  "revision":12,
-  "payload":{}
-}
-```
+- the browser prepares and verifies a JobArtifact before offering Start;
+- Start requires a direct user confirmation tied to that artifact and device;
+- an accepted request or relay ACK is not a terminal state;
+- running/finished/failed/cancelled must come from ordered authoritative IoT
+  state; disconnect or timeout becomes unknown and keeps the workflow locked;
+- Agent output cannot automatically start a physical device.
 
-Events are ordered per session. Reconnect resumes from `after`; a cursor older
-than the retained ring returns a `reset` event followed by the current bounded
-snapshot. Agent token/tool events are redacted by the existing Agent service
-before publication. API keys, signed URLs, local paths, raw model requests and
-native diagnostics are never event payloads or logs.
+The current IoT service exposes HTTP/MCP for owner-scoped metadata, file
+tickets and onboarding, while device job command/status transport remains the
+existing app/device relay. A browser must not embed the app or broker secret to
+use that relay. Until an approved browser-safe channel exists, PWA device
+control needs a narrow same-origin credential-terminating facade or another
+reviewed non-extractable credential design. This is a precise integration gap,
+not permission to report optimistic device completion or to build a second IoT
+service.
 
-## MCP facade
+## Current deployment facts
 
-The same session core may expose streamable HTTP MCP under `/mcp`; it does not
-create a second workflow implementation. Initial tools are:
-
-- `studio.session.get`
-- `studio.project.snapshot`
-- `studio.command.execute`
-- `studio.agent.start`
-- `studio.agent.stop`
-
-Every call requires the same session owner context and command scope. The MCP
-facade cannot accept a host path, arbitrary URL, model key, native library
-path, owner override or object-store key.
-
-## Agent credentials
-
-Model credentials are server-side secret references. They are injected through
-the existing `secureStore` interface and passed to mako-core in memory. The PWA
-bundle, project archive, events and logs never contain a key. Development may
-use one explicitly configured local secret file with mode `0600`; production
-uses the deployment secret manager. Anonymous access must use a separately
-rate-limited server credential or have Agent disabled; it must not borrow
-another user's credential.
-
-## CAM and device boundaries
-
-The host freezes the current saved archive identity and calls the standalone
-Cloud CAM service. It does not run a second CAM implementation. CAM results are
-stale when the live project head/revision differs from the frozen identity.
-Panel `sheet-layout` and surface `surface-local` plans remain separate virtual
-jobs.
-
-Device preparation requires a verified JobArtifact, explicit user action and
-the existing Application device state machine. A command response only records
-acceptance. `running`, `finished`, `failed` and `cancelled` come from ordered
-authoritative IoT events. Disconnects and timeouts produce `unknown`, preserve
-the workflow lock and require sync/recovery; the browser never reports an
-optimistic terminal state.
-
-## Deployment topology and dependencies
-
-Preferred production ingress is one same-origin HTTPS endpoint. `/studio`,
-`/mcp`, `/events` and controlled asset routes stay behind that origin. CORS is
-disabled by default. Development permits only explicitly configured origins;
-wildcard origins and credentialed cross-origin requests are rejected.
-
-The first proof requires Node.js 22+, the Linux Node-API addon, compatible
-maker-sdk/mako-core/IoT shared libraries, controlled object storage, a
-server-side secret store and a process supervisor with CPU/memory/time limits.
-PostgreSQL is not required to prove one isolated session; durable authenticated
-session metadata and multi-host scheduling require a repository before
-production rollout. The existing collab service stores versioned opaque sync
-objects and is not a substitute for live SDK handles, Agent runs or device
-authority.
+Mako-cloud, Community and IoT remain their existing services; this contract
+does not restart or replace them. CAM remains a separate service whose
+development startup and formal worker path are documented in
+`services/cam/README.md`. Browser deployment still requires deliberate
+same-origin routing and origin allowlists; source completion alone does not
+mean those routes are live.

@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	ErrInvalidArgument     = errors.New("cam: invalid argument")
+	ErrArchiveTooLarge     = errors.New("cam: archive exceeds size limit")
 	ErrObjectNotFound      = errors.New("cam: controlled archive not found")
 	ErrArchiveMismatch     = errors.New("cam: archive metadata mismatch")
 	ErrIdempotencyConflict = errors.New("cam: idempotency key conflict")

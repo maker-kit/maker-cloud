@@ -8,7 +8,12 @@ import (
 const (
 	APISchemaVersion = 1
 	ArchiveMIME      = "application/vnd.cavo.project+zip"
+	MaxArchiveBytes  = int64(512 * 1024 * 1024)
 )
+
+type UploadResult struct {
+	Archive ArchiveRef `json:"archive"`
+}
 
 type Status string
 

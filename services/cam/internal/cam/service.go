@@ -19,8 +19,6 @@ import (
 	"time"
 )
 
-const maxArchiveBytes = int64(512 * 1024 * 1024)
-
 var (
 	objectRefPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	keyPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
@@ -212,6 +210,58 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 		s.queue <- jobID
 	}
 	return result, nil
+}
+
+// UploadArchive stores bytes under a server-generated opaque reference.
+// Callers never choose a filesystem path or object reference.
+func (s *Service) UploadArchive(ctx context.Context, source io.Reader) (UploadResult, error) {
+	if source == nil {
+		return UploadResult{}, ErrInvalidArgument
+	}
+	tmp, err := os.CreateTemp(s.objectRoot, ".upload-*.cavo")
+	if err != nil {
+		return UploadResult{}, err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return UploadResult{}, err
+	}
+	hash := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(&contextReader{ctx: ctx, source: source}, MaxArchiveBytes+1))
+	if written <= MaxArchiveBytes && copyErr == nil {
+		copyErr = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); copyErr == nil {
+		copyErr = closeErr
+	}
+	if written > MaxArchiveBytes {
+		return UploadResult{}, ErrArchiveTooLarge
+	}
+	if copyErr != nil {
+		return UploadResult{}, copyErr
+	}
+	if written == 0 {
+		return UploadResult{}, ErrInvalidArgument
+	}
+	for attempts := 0; attempts < 8; attempts++ {
+		objectRef, err := newOpaqueID("camobj_")
+		if err != nil {
+			return UploadResult{}, err
+		}
+		if err := os.Link(tmpName, filepath.Join(s.objectRoot, objectRef+".cavo")); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				continue
+			}
+			return UploadResult{}, err
+		}
+		return UploadResult{Archive: ArchiveRef{
+			ObjectRef: objectRef, SHA256: "sha256:" + hex.EncodeToString(hash.Sum(nil)),
+			SizeBytes: written, MIMEType: ArchiveMIME,
+		}}, nil
+	}
+	return UploadResult{}, errors.New("cam: could not allocate archive reference")
 }
 
 func (s *Service) Get(jobID string, current *SourceIdentity) (Job, error) {
@@ -445,7 +495,7 @@ func (s *Service) freezeArchive(ref ArchiveRef, destination string) error {
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	hash := sha256.New()
-	written, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(in, maxArchiveBytes+1))
+	written, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(in, MaxArchiveBytes+1))
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
@@ -461,7 +511,7 @@ func (s *Service) freezeArchive(ref ArchiveRef, destination string) error {
 func validateCreateInput(input CreateInput) error {
 	if input.SchemaVersion != APISchemaVersion || !keyPattern.MatchString(input.IdempotencyKey) ||
 		!objectRefPattern.MatchString(input.Archive.ObjectRef) || !shaPattern.MatchString(input.Archive.SHA256) ||
-		input.Archive.SizeBytes <= 0 || input.Archive.SizeBytes > maxArchiveBytes || input.Archive.MIMEType != ArchiveMIME ||
+		input.Archive.SizeBytes <= 0 || input.Archive.SizeBytes > MaxArchiveBytes || input.Archive.MIMEType != ArchiveMIME ||
 		!shaPattern.MatchString(input.Source.HeadToken) || input.Source.Revision <= 0 ||
 		len(input.SDKVersion) == 0 || len(input.SDKVersion) > 128 {
 		return ErrInvalidArgument
@@ -657,11 +707,29 @@ func fileSHA256(path string) (string, error) {
 }
 
 func newJobID() (string, error) {
+	return newOpaqueID("cam_")
+}
+
+func newOpaqueID(prefix string) (string, error) {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", err
 	}
-	return "cam_" + hex.EncodeToString(raw[:]), nil
+	return prefix + hex.EncodeToString(raw[:]), nil
+}
+
+type contextReader struct {
+	ctx    context.Context
+	source io.Reader
+}
+
+func (r *contextReader) Read(buffer []byte) (int, error) {
+	select {
+	case <-r.ctx.Done():
+		return 0, r.ctx.Err()
+	default:
+		return r.source.Read(buffer)
+	}
 }
 
 func (s *Service) view(record *jobRecord, current *SourceIdentity) Job {

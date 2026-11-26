@@ -51,7 +51,9 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", transport.MCPHandler(service))
-	mux.Handle("/", transport.HTTPHandler(service))
+	mux.Handle("/", transport.HTTPHandler(service, transport.HTTPOptions{
+		ArchiveUploadEnabled: os.Getenv("CAM_BROWSER_UPLOAD_ENABLED") == "1",
+	}))
 	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()

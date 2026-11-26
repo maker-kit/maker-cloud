@@ -9,6 +9,40 @@ not accepted.
 
 ## HTTP
 
+### Upload a controlled archive
+
+`POST /v1/cam/archives` accepts the raw frozen `.cavo` bytes with
+`Content-Type: application/vnd.cavo.project+zip`. It is registered only when
+`CAM_BROWSER_UPLOAD_ENABLED=1`; the default service does not expose it.
+
+The server limits the body to 512 MiB, rejects content encoding, writes through
+a mode-0600 temporary file, computes size and SHA-256 itself, and publishes the
+bytes under a random opaque reference. The browser cannot submit a path,
+object key, URL, owner or chosen `object_ref`.
+
+Response 201:
+
+    {
+      "archive": {
+        "object_ref": "camobj_<opaque>",
+        "sha256": "sha256:<64 lowercase hex>",
+        "size_bytes": 39463,
+        "mime_type": "application/vnd.cavo.project+zip"
+      }
+    }
+
+This route is a development/internal compute ingress, not anonymous public
+storage. It has no CORS or user identity implementation. Local development
+keeps the service on loopback and uses a PWA dev proxy. Production must expose
+the same shape through a same-origin gateway that scopes the returned archive
+and subsequent job IDs to a verified user or isolated anonymous session. The
+internal CAM service must not be directly internet-facing.
+
+The upload creates only a frozen CAM input. It does not create a cloud project,
+editable workspace, archive library or synchronization authority. Retention of
+staged inputs and terminal job results is an operator policy outside this v1
+task contract.
+
 ### Create
 
 POST /v1/cam/jobs
@@ -119,6 +153,7 @@ HTTP responses use a JSON object with code:
 | Code | HTTP | Meaning |
 | --- | ---: | --- |
 | invalid_argument | 400 | Unsupported schema/profile/parameters or malformed request |
+| archive_too_large | 413 | Uploaded archive exceeds 512 MiB |
 | archive_not_found | 404 | Controlled object does not exist or is not a regular file |
 | archive_mismatch | 422 | Declared archive size/hash differs from controlled bytes |
 | idempotency_conflict | 409 | Key was already used for a different full input |
@@ -140,7 +175,9 @@ The streamable HTTP MCP endpoint is /mcp.
 - cam.job.cancel: job_id.
 
 MCP does not duplicate artifact byte transfer. Successful job metadata contains
-the same HTTP download paths.
+the same HTTP download paths. Binary archive upload is HTTP-only; MCP create
+uses the controlled archive metadata returned by that route or another trusted
+server-side object registrar.
 
 ## Worker boundary
 

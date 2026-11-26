@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"strconv"
@@ -12,11 +13,39 @@ import (
 	"github.com/xt-line/maker-kit/maker-cloud/services/cam/internal/cam"
 )
 
-func HTTPHandler(service *cam.Service) http.Handler {
+type HTTPOptions struct {
+	ArchiveUploadEnabled bool
+}
+
+func HTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
+	var options HTTPOptions
+	if len(configured) > 0 {
+		options = configured[0]
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	if options.ArchiveUploadEnabled {
+		mux.HandleFunc("POST /v1/cam/archives", func(w http.ResponseWriter, r *http.Request) {
+			mediaType, parameters, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mediaType != cam.ArchiveMIME || len(parameters) != 0 || r.Header.Get("Content-Encoding") != "" {
+				writeError(w, cam.ErrInvalidArgument)
+				return
+			}
+			if r.ContentLength > cam.MaxArchiveBytes {
+				writeError(w, cam.ErrArchiveTooLarge)
+				return
+			}
+			defer r.Body.Close()
+			result, err := service.UploadArchive(r.Context(), http.MaxBytesReader(w, r.Body, cam.MaxArchiveBytes+1))
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusCreated, result)
+		})
+	}
 	mux.HandleFunc("POST /v1/cam/jobs", func(w http.ResponseWriter, r *http.Request) {
 		var input cam.CreateInput
 		if err := decodeStrict(w, r, &input); err != nil {
@@ -116,6 +145,8 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, cam.ErrInvalidArgument):
 		status, code = http.StatusBadRequest, "invalid_argument"
+	case errors.Is(err, cam.ErrArchiveTooLarge):
+		status, code = http.StatusRequestEntityTooLarge, "archive_too_large"
 	case errors.Is(err, cam.ErrObjectNotFound):
 		status, code = http.StatusNotFound, "archive_not_found"
 	case errors.Is(err, cam.ErrArchiveMismatch):
