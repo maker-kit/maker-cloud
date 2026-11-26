@@ -53,7 +53,9 @@ func Run(args []string, progress io.Writer) int {
 	if err != nil {
 		return ExitArchive
 	}
-	if request.CAMRequest.MachineProfile.ID != "cavo-virtual-c-v1" || request.CAMRequest.MachineProfile.Version != "1" || request.CAMRequest.PanelLayoutID == "" {
+	panel := request.CAMRequest.PanelLayoutID != ""
+	surface := request.CAMRequest.SurfaceBindingID != ""
+	if request.CAMRequest.MachineProfile.ID != "cavo-virtual-c-v1" || request.CAMRequest.MachineProfile.Version != "1" || panel == surface {
 		return ExitSDK
 	}
 	if delay := fixtureDelay(); delay > 0 {
@@ -74,17 +76,32 @@ func Run(args []string, progress io.Writer) int {
 	defer os.RemoveAll(stagePath)
 	executed := request.CAMRequest
 	executed.SourceRevision = 1
-	planBase := struct {
-		SchemaVersion   int                `json:"schemaVersion"`
-		SourceRevision  int64              `json:"sourceRevision"`
-		PanelLayoutID   string             `json:"panelLayoutId"`
-		MachineProfile  cam.MachineProfile `json:"machineProfile"`
-		CoordinateSpace string             `json:"coordinateSpace"`
-		PhysicalMachine bool               `json:"physicalMachine"`
-		Validation      string             `json:"validation"`
-	}{
-		3, executed.SourceRevision, executed.PanelLayoutID, executed.MachineProfile,
-		"sheet-layout", false, "virtual-runtime-only",
+	planBase := map[string]any{
+		"schemaVersion": 3, "sourceRevision": executed.SourceRevision,
+		"machineProfile": executed.MachineProfile, "unit": "mm", "coordinateSpace": "sheet-layout",
+		"physicalMachine": false, "validation": "virtual-runtime-only", "panelLayoutId": executed.PanelLayoutID,
+	}
+	var surfacePlacement json.RawMessage
+	if surface {
+		placement := map[string]any{
+			"schemaVersion": 1, "coordinateSpace": "surface-local", "unit": "mm",
+			"origin": map[string]any{"kind": "binding-plane", "uvMm": []float64{0, 0}},
+			"axes": map[string]any{
+				"uInDefinition": []float64{1, 0, 0}, "vInDefinition": []float64{0, 1, 0},
+				"outwardInDefinition": []float64{0, 0, 1},
+			},
+			"targetDefinitionId": "fixture-definition",
+			"instances": []map[string]any{{
+				"nodeId": "fixture-node", "definitionToWorld": []float64{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+				"mirrored": false,
+			}},
+		}
+		surfacePlacement, _ = json.Marshal(placement)
+		planBase["schemaVersion"] = 2
+		planBase["coordinateSpace"] = "surface-local"
+		delete(planBase, "panelLayoutId")
+		planBase["surfaceBinding"] = map[string]any{"id": executed.SurfaceBindingID}
+		planBase["surfacePlacement"] = placement
 	}
 	baseBytes, _ := json.Marshal(planBase)
 	planHash := "sha256:" + sumBytes(baseBytes)
@@ -95,6 +112,7 @@ func Run(args []string, progress io.Writer) int {
 	planBytes = append(planBytes, '\n')
 	previewBytes := []byte{0xa1, 0x67, 'f', 'i', 'x', 't', 'u', 'r', 'e', 0xf5}
 	jobBytes := []byte(fmt.Sprintf("; Cavo fixture only\n; plan %s\nG21\nG90\nM5\nG0 X0 Y0\n", planHash))
+	jobSHA256 := sumBytes(jobBytes)
 	if cancelled(cancelPath) {
 		return ExitCancel
 	}
@@ -130,10 +148,19 @@ func Run(args []string, progress io.Writer) int {
 				PreviewBytes: int64(len(previewBytes)), JobBytes: int64(len(jobBytes)),
 				JobMIME: "text/x-gcode", JobExtension: ".gcode", PanelLayoutID: executed.PanelLayoutID,
 			},
-			PlanHash: planHash, PhysicalMachine: false, Validation: "virtual-runtime-only",
+			PlanHash: planHash, PhysicalMachine: false, Validation: "virtual-runtime-only", SurfacePlacement: surfacePlacement,
 			Plan: planArtifact, Preview: previewArtifact, Job: &jobArtifact,
 		},
 		Diagnostics: []map[string]any{{"severity": "warning", "code": "fixture_engine", "message": "controlled fixture; not maker-sdk execution"}},
+	}
+	if surface {
+		profile := executed.MachineProfile
+		manifest.CAM.Terminal.PanelLayoutID = ""
+		manifest.CAM.Terminal.SurfaceBindingID = executed.SurfaceBindingID
+		manifest.CAM.Terminal.JobSHA256 = jobSHA256
+		manifest.CAM.Terminal.JobProfile = &profile
+		manifest.CAM.Terminal.JobCoordinateSpace = "surface-local"
+		manifest.CAM.Terminal.JobUnit = "mm"
 	}
 	manifestBytes, _ := json.MarshalIndent(manifest, "", "  ")
 	if err := writeAtomic(filepath.Join(stagePath, "manifest.json"), append(manifestBytes, '\n')); err != nil {

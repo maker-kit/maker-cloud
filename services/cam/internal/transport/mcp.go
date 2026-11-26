@@ -22,7 +22,7 @@ type cancelInput struct {
 
 func MCPHandler(service *cam.Service) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "maker-cloud/cam", Version: "0.1.0"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "cam.job.create", Description: "Freeze a controlled Cavo archive and enqueue virtual panel-layout CAM."},
+	mcp.AddTool(server, &mcp.Tool{Name: "cam.job.create", Description: "Freeze a controlled Cavo archive and enqueue virtual panel-layout or surface-local CAM."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input cam.CreateInput) (*mcp.CallToolResult, cam.CreateResult, error) {
 			value, err := service.Create(ctx, input)
 			return toolResult(value, err)

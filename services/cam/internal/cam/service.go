@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -465,9 +467,12 @@ func validateCreateInput(input CreateInput) error {
 		return ErrInvalidArgument
 	}
 	request := input.CAMRequest
+	panel := strings.TrimSpace(request.PanelLayoutID)
+	surface := strings.TrimSpace(request.SurfaceBindingID)
 	if request.SchemaVersion != 1 || request.SourceRevision != input.Source.Revision ||
 		request.MachineProfile.ID != "cavo-virtual-c-v1" || request.MachineProfile.Version != "1" ||
-		request.ToleranceMM <= 0 || request.ToleranceMM > 1 || strings.TrimSpace(request.PanelLayoutID) == "" || len(request.PanelLayoutID) > 128 {
+		request.ToleranceMM <= 0 || request.ToleranceMM > 1 || (panel == "") == (surface == "") ||
+		panel != request.PanelLayoutID || surface != request.SurfaceBindingID || len(panel) > 128 || len(surface) > 128 {
 		return ErrInvalidArgument
 	}
 	return nil
@@ -509,9 +514,23 @@ func validateManifest(request WorkerRequest, frozen FrozenInput, manifest Worker
 		manifest.CAM.Terminal.SourceRevision != manifest.Source.SDKSourceRevision ||
 		manifest.CAM.Terminal.PlanHash != manifest.CAM.PlanHash || manifest.CAM.Terminal.PhysicalMachine ||
 		manifest.CAM.Terminal.Validation != "virtual-runtime-only" ||
-		manifest.CAM.Terminal.PanelLayoutID != request.CAMRequest.PanelLayoutID ||
 		!shaPattern.MatchString(manifest.CAM.PlanHash) || manifest.CAM.PhysicalMachine ||
 		manifest.CAM.Validation != "virtual-runtime-only" {
+		return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
+	}
+	isSurface := request.CAMRequest.SurfaceBindingID != ""
+	if isSurface {
+		if manifest.CAM.Terminal.SurfaceBindingID != request.CAMRequest.SurfaceBindingID ||
+			manifest.CAM.Terminal.PanelLayoutID != "" || !rawSHA256Pattern.MatchString(manifest.CAM.Terminal.JobSHA256) ||
+			manifest.CAM.Terminal.JobProfile == nil || *manifest.CAM.Terminal.JobProfile != request.CAMRequest.MachineProfile ||
+			manifest.CAM.Terminal.JobCoordinateSpace != "surface-local" || manifest.CAM.Terminal.JobUnit != "mm" ||
+			!validSurfacePlacement(manifest.CAM.SurfacePlacement) {
+			return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
+		}
+	} else if manifest.CAM.Terminal.PanelLayoutID != request.CAMRequest.PanelLayoutID ||
+		manifest.CAM.Terminal.SurfaceBindingID != "" || manifest.CAM.Terminal.JobSHA256 != "" ||
+		manifest.CAM.Terminal.JobProfile != nil || manifest.CAM.Terminal.JobCoordinateSpace != "" ||
+		manifest.CAM.Terminal.JobUnit != "" || len(manifest.CAM.SurfacePlacement) != 0 {
 		return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
 	}
 
@@ -540,6 +559,9 @@ func validateManifest(request WorkerRequest, frozen FrozenInput, manifest Worker
 	}
 
 	planVersion := 3
+	if isSurface {
+		planVersion = 2
+	}
 	plan, err := validateArtifact("plan", manifest.CAM.Plan, "plan.json", "application/json", &planVersion)
 	if err != nil {
 		return nil, zeroSource, zeroExecution, zeroWorker, err
@@ -550,11 +572,29 @@ func validateManifest(request WorkerRequest, frozen FrozenInput, manifest Worker
 		PlanHash        string `json:"planHash"`
 		PhysicalMachine bool   `json:"physicalMachine"`
 		Validation      string `json:"validation"`
+		CoordinateSpace string `json:"coordinateSpace"`
+		Unit            string `json:"unit"`
+		PanelLayoutID   string `json:"panelLayoutId"`
+		SurfaceBinding  struct {
+			ID string `json:"id"`
+		} `json:"surfaceBinding"`
+		SurfacePlacement json.RawMessage `json:"surfacePlacement"`
 	}
 	planBytes, err := os.ReadFile(filepath.Join(outputRoot, plan.FileName))
 	if err != nil || json.Unmarshal(planBytes, &planHeader) != nil || planHeader.SchemaVersion != planVersion ||
 		planHeader.SourceRevision != manifest.Source.SDKSourceRevision || planHeader.PlanHash != manifest.CAM.PlanHash ||
-		planHeader.PhysicalMachine || planHeader.Validation != "virtual-runtime-only" {
+		planHeader.PhysicalMachine || planHeader.Validation != "virtual-runtime-only" || planHeader.Unit != "mm" {
+		return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
+	}
+	if isSurface {
+		if planHeader.CoordinateSpace != "surface-local" || planHeader.PanelLayoutID != "" ||
+			planHeader.SurfaceBinding.ID != request.CAMRequest.SurfaceBindingID ||
+			!equalJSON(planHeader.SurfacePlacement, manifest.CAM.SurfacePlacement) {
+			return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
+		}
+	} else if planHeader.CoordinateSpace != "sheet-layout" ||
+		planHeader.PanelLayoutID != request.CAMRequest.PanelLayoutID || planHeader.SurfaceBinding.ID != "" ||
+		len(planHeader.SurfacePlacement) != 0 {
 		return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
 	}
 	previewVersion := 1
@@ -575,14 +615,25 @@ func validateManifest(request WorkerRequest, frozen FrozenInput, manifest Worker
 			manifest.CAM.Terminal.JobExtension != ".gcode" {
 			return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
 		}
+		if isSurface && manifest.CAM.Terminal.JobSHA256 != strings.TrimPrefix(job.SHA256, "sha256:") {
+			return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
+		}
 		artifacts = append(artifacts, job)
-	} else if manifest.CAM.Terminal.JobBytes != 0 || manifest.CAM.Terminal.JobMIME != "" || manifest.CAM.Terminal.JobExtension != "" {
+	} else if manifest.CAM.Terminal.JobBytes != 0 || manifest.CAM.Terminal.JobMIME != "" || manifest.CAM.Terminal.JobExtension != "" || isSurface {
 		return nil, zeroSource, zeroExecution, zeroWorker, ErrWorkerContract
 	}
 	imported := SourceIdentity{HeadToken: manifest.Source.ImportedHeadToken, Revision: manifest.Source.SDKSourceRevision}
 	execution := ExecutionIdentity{
 		Requested: manifest.CAM.Requested, Executed: manifest.CAM.Executed,
 		FormatVersion: manifest.Source.FormatVersion, CheckState: manifest.Source.CheckState,
+	}
+	if isSurface {
+		execution.SurfacePlacement = append(json.RawMessage(nil), manifest.CAM.SurfacePlacement...)
+		execution.JobSHA256 = "sha256:" + manifest.CAM.Terminal.JobSHA256
+		profile := *manifest.CAM.Terminal.JobProfile
+		execution.JobProfile = &profile
+		execution.JobCoordinateSpace = manifest.CAM.Terminal.JobCoordinateSpace
+		execution.JobUnit = manifest.CAM.Terminal.JobUnit
 	}
 	worker := WorkerIdentity{
 		Engine: "maker-sdk-cloud-cam-worker", WorkerArtifactSHA256: frozen.WorkerArtifactSHA256,
@@ -678,7 +729,102 @@ func cloneExecution(value *ExecutionIdentity) *ExecutionIdentity {
 		return nil
 	}
 	copy := *value
+	copy.SurfacePlacement = append(json.RawMessage(nil), value.SurfacePlacement...)
+	if value.JobProfile != nil {
+		profile := *value.JobProfile
+		copy.JobProfile = &profile
+	}
 	return &copy
+}
+
+func equalJSON(left, right json.RawMessage) bool {
+	if len(left) == 0 || len(right) == 0 {
+		return len(left) == len(right)
+	}
+	var leftValue, rightValue any
+	if json.Unmarshal(left, &leftValue) != nil || json.Unmarshal(right, &rightValue) != nil {
+		return false
+	}
+	return reflect.DeepEqual(leftValue, rightValue)
+}
+
+type surfacePlacementContract struct {
+	SchemaVersion      int    `json:"schemaVersion"`
+	CoordinateSpace    string `json:"coordinateSpace"`
+	Unit               string `json:"unit"`
+	TargetDefinitionID string `json:"targetDefinitionId"`
+	Origin             struct {
+		Kind string    `json:"kind"`
+		UVMM []float64 `json:"uvMm"`
+	} `json:"origin"`
+	Axes struct {
+		UInDefinition       []float64 `json:"uInDefinition"`
+		VInDefinition       []float64 `json:"vInDefinition"`
+		OutwardInDefinition []float64 `json:"outwardInDefinition"`
+	} `json:"axes"`
+	Instances []struct {
+		NodeID            string    `json:"nodeId"`
+		DefinitionToWorld []float64 `json:"definitionToWorld"`
+		Mirrored          bool      `json:"mirrored"`
+	} `json:"instances"`
+	SheetLayout *struct {
+		Mapping              string    `json:"mapping"`
+		LayoutID             string    `json:"layoutId"`
+		GeneratorID          string    `json:"generatorId"`
+		GeneratorVersion     string    `json:"generatorVersion"`
+		PartID               string    `json:"partId"`
+		LayoutObjectID       string    `json:"layoutObjectId"`
+		SheetBoundsMM        bounds2D  `json:"sheetBoundsMm"`
+		DefinitionToSheet    []float64 `json:"definitionToSheet"`
+		SurfaceToSheet       []float64 `json:"surfaceToSheet"`
+		ExecutionCoordinates bool      `json:"executionCoordinates"`
+	} `json:"sheetLayout,omitempty"`
+}
+
+type bounds2D struct {
+	Min []float64 `json:"min"`
+	Max []float64 `json:"max"`
+}
+
+func validSurfacePlacement(raw json.RawMessage) bool {
+	var placement surfacePlacementContract
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	if len(raw) == 0 || decoder.Decode(&placement) != nil || decoder.Decode(&struct{}{}) != io.EOF || placement.SchemaVersion != 1 ||
+		placement.CoordinateSpace != "surface-local" || placement.Unit != "mm" ||
+		placement.Origin.Kind != "binding-plane" || len(placement.Origin.UVMM) != 2 || placement.Origin.UVMM[0] != 0 || placement.Origin.UVMM[1] != 0 ||
+		strings.TrimSpace(placement.TargetDefinitionID) == "" || len(placement.Axes.UInDefinition) != 3 ||
+		len(placement.Axes.VInDefinition) != 3 || len(placement.Axes.OutwardInDefinition) != 3 {
+		return false
+	}
+	finite := func(values ...float64) bool {
+		for _, value := range values {
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				return false
+			}
+		}
+		return true
+	}
+	if !finite(placement.Axes.UInDefinition...) || !finite(placement.Axes.VInDefinition...) ||
+		!finite(placement.Axes.OutwardInDefinition...) {
+		return false
+	}
+	for _, instance := range placement.Instances {
+		if strings.TrimSpace(instance.NodeID) == "" || len(instance.DefinitionToWorld) != 16 || !finite(instance.DefinitionToWorld...) {
+			return false
+		}
+	}
+	if sheet := placement.SheetLayout; sheet != nil {
+		if sheet.Mapping != "audited-finger-joint-translation-v1" || sheet.GeneratorID != "finger-joint-box" ||
+			strings.TrimSpace(sheet.LayoutID) == "" || strings.TrimSpace(sheet.GeneratorVersion) == "" ||
+			strings.TrimSpace(sheet.PartID) == "" || strings.TrimSpace(sheet.LayoutObjectID) == "" || sheet.ExecutionCoordinates ||
+			len(sheet.SheetBoundsMM.Min) != 2 || len(sheet.SheetBoundsMM.Max) != 2 || len(sheet.DefinitionToSheet) != 6 ||
+			len(sheet.SurfaceToSheet) != 6 || !finite(sheet.SheetBoundsMM.Min...) || !finite(sheet.SheetBoundsMM.Max...) ||
+			!finite(sheet.DefinitionToSheet...) || !finite(sheet.SurfaceToSheet...) {
+			return false
+		}
+	}
+	return true
 }
 
 func copyFile(source, destination string) error {

@@ -1,9 +1,10 @@
 # maker-cloud CAM service
 
-Standalone task service for the approved maker-sdk sheet-layout virtual laser
-CAM path. It freezes controlled .cavo objects, queues one worker process at a
-time, persists task state, validates the worker manifest and publishes verified
-plan, preview and optional virtual JobArtifact bytes.
+Standalone task service for the approved maker-sdk virtual laser CAM paths:
+audited sheet-layout cutting selected by `panelLayoutId`, and surface-local
+engraving selected by `surfaceBindingId`. It freezes controlled .cavo objects,
+queues one worker process at a time, persists task state, validates the worker
+manifest and publishes verified plan, preview and virtual JobArtifact bytes.
 
 The service does not execute devices, accept arbitrary paths or URLs, expose a
 physical machine profile, or replace local client CAM. IoT remains the consumer

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,18 @@ func (r blockingRunner) Run(ctx context.Context, _ cam.WorkerRequest, _ string) 
 	close(r.started)
 	<-ctx.Done()
 	return cam.WorkerManifest{}, nil, ctx.Err()
+}
+
+type mutatingRunner struct {
+	mutate func(*cam.WorkerManifest)
+}
+
+func (r mutatingRunner) Run(ctx context.Context, request cam.WorkerRequest, requestPath string) (cam.WorkerManifest, []cam.Diagnostic, error) {
+	manifest, diagnostics, err := (fixtureRunner{}).Run(ctx, request, requestPath)
+	if err == nil {
+		r.mutate(&manifest)
+	}
+	return manifest, diagnostics, err
 }
 
 func TestRuleBoxLifecycleArtifactsAndCache(t *testing.T) {
@@ -105,6 +118,114 @@ func TestRuleBoxLifecycleArtifactsAndCache(t *testing.T) {
 	view, err := service.Get(job.JobID, &current)
 	if err != nil || view.Stale == nil || !*view.Stale {
 		t.Fatalf("stale view = %#v, err = %v", view.Stale, err)
+	}
+}
+
+func TestSurfaceBindingLifecycleAndCacheSeparation(t *testing.T) {
+	service, input, cancel := newFixtureService(t, validArchive(t))
+	defer cancel()
+	input.IdempotencyKey = "surface-request"
+	input.CAMRequest.PanelLayoutID = ""
+	input.CAMRequest.SurfaceBindingID = "tabletop-decoration"
+	created, err := service.Create(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := waitForTerminal(t, service, created.Job.JobID)
+	if job.Status != cam.StatusSucceeded || job.Execution == nil {
+		t.Fatalf("surface job = %#v", job)
+	}
+	if job.Execution.Requested.SurfaceBindingID != "tabletop-decoration" ||
+		job.Execution.Executed.SurfaceBindingID != "tabletop-decoration" ||
+		job.Execution.JobProfile == nil || job.Execution.JobProfile.ID != "cavo-virtual-c-v1" ||
+		job.Execution.JobCoordinateSpace != "surface-local" || job.Execution.JobUnit != "mm" ||
+		len(job.Execution.SurfacePlacement) == 0 || !strings.HasPrefix(job.Execution.JobSHA256, "sha256:") {
+		t.Fatalf("surface execution = %#v", job.Execution)
+	}
+	artifact, path, err := service.ArtifactPath(job.JobID, "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if artifact.SHA256 != job.Execution.JobSHA256 || artifact.SHA256 != digest(jobBytes) {
+		t.Fatalf("surface job identity = artifact %s execution %s", artifact.SHA256, job.Execution.JobSHA256)
+	}
+	plan := artifactByKind(t, job, "plan")
+	if plan.FormatVersion == nil || *plan.FormatVersion != 2 {
+		t.Fatalf("surface plan = %#v", plan)
+	}
+
+	panel := input
+	panel.IdempotencyKey = "panel-after-surface"
+	panel.CAMRequest.SurfaceBindingID = ""
+	panel.CAMRequest.PanelLayoutID = "furniture-demo-box-layout"
+	panelResult, err := service.Create(context.Background(), panel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if panelResult.Job.JobID == job.JobID || panelResult.CacheHit {
+		t.Fatalf("panel request incorrectly reused surface result: %#v", panelResult)
+	}
+	if terminal := waitForTerminal(t, service, panelResult.Job.JobID); terminal.Status != cam.StatusSucceeded {
+		t.Fatalf("panel terminal = %#v", terminal)
+	}
+}
+
+func TestSurfaceRequestUnionAndManifestValidation(t *testing.T) {
+	service, input, cancel := newFixtureService(t, validArchive(t))
+	defer cancel()
+	both := input
+	both.IdempotencyKey = "both-scopes"
+	both.CAMRequest.SurfaceBindingID = "tabletop-decoration"
+	if _, err := service.Create(context.Background(), both); !errors.Is(err, cam.ErrInvalidArgument) {
+		t.Fatalf("both scopes error = %v", err)
+	}
+	neither := input
+	neither.IdempotencyKey = "no-scope"
+	neither.CAMRequest.PanelLayoutID = ""
+	if _, err := service.Create(context.Background(), neither); !errors.Is(err, cam.ErrInvalidArgument) {
+		t.Fatalf("missing scope error = %v", err)
+	}
+
+	for name, mutate := range map[string]func(*cam.WorkerManifest){
+		"placement changed": func(manifest *cam.WorkerManifest) {
+			manifest.CAM.SurfacePlacement = json.RawMessage(`{"schemaVersion":1}`)
+		},
+		"job hash changed": func(manifest *cam.WorkerManifest) {
+			manifest.CAM.Terminal.JobSHA256 = strings.Repeat("0", 64)
+		},
+		"coordinate changed": func(manifest *cam.WorkerManifest) {
+			manifest.CAM.Terminal.JobCoordinateSpace = "sheet-layout"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			surface := writeObject(t, root, validArchive(t))
+			surface.IdempotencyKey = strings.ReplaceAll(name, " ", "-")
+			surface.CAMRequest.PanelLayoutID = ""
+			surface.CAMRequest.SurfaceBindingID = "tabletop-decoration"
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			service, err := cam.NewService(cam.Config{
+				ObjectRoot: filepath.Join(root, "objects"), StateRoot: filepath.Join(root, "state"),
+				WorkerArtifactSHA256: fixtureWorkerDigest, Runner: mutatingRunner{mutate: mutate},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			service.Start(ctx)
+			created, err := service.Create(context.Background(), surface)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := waitForTerminal(t, service, created.Job.JobID)
+			if job.Status != cam.StatusFailed || len(job.Artifacts) != 0 {
+				t.Fatalf("invalid manifest job = %#v", job)
+			}
+		})
 	}
 }
 
@@ -354,6 +475,17 @@ func waitForTerminal(t *testing.T, service *cam.Service, jobID string) cam.Job {
 	}
 	t.Fatal("job did not reach terminal state")
 	return cam.Job{}
+}
+
+func artifactByKind(t *testing.T, job cam.Job, kind string) cam.Artifact {
+	t.Helper()
+	for _, artifact := range job.Artifacts {
+		if artifact.Kind == kind {
+			return artifact
+		}
+	}
+	t.Fatalf("artifact %s missing from %#v", kind, job.Artifacts)
+	return cam.Artifact{}
 }
 
 func digest(data []byte) string {

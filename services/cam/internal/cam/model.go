@@ -1,6 +1,9 @@
 package cam
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	APISchemaVersion = 1
@@ -34,14 +37,16 @@ type MachineProfile struct {
 	Version string `json:"version"`
 }
 
-// CamRequest intentionally mirrors the currently approved maker-sdk panel-layout request.
-// Unknown JSON fields are rejected by the HTTP decoder before the request reaches the core.
+// CamRequest mirrors the approved maker-sdk virtual CAM union. Exactly one of
+// panelLayoutId and surfaceBindingId is required. Unknown JSON fields are
+// rejected by the transport before the request reaches the core.
 type CamRequest struct {
-	SchemaVersion  int            `json:"schemaVersion"`
-	SourceRevision int64          `json:"sourceRevision"`
-	MachineProfile MachineProfile `json:"machineProfile"`
-	ToleranceMM    float64        `json:"toleranceMm"`
-	PanelLayoutID  string         `json:"panelLayoutId"`
+	SchemaVersion    int            `json:"schemaVersion"`
+	SourceRevision   int64          `json:"sourceRevision"`
+	MachineProfile   MachineProfile `json:"machineProfile"`
+	ToleranceMM      float64        `json:"toleranceMm"`
+	PanelLayoutID    string         `json:"panelLayoutId,omitempty"`
+	SurfaceBindingID string         `json:"surfaceBindingId,omitempty"`
 }
 
 type CreateInput struct {
@@ -95,10 +100,15 @@ type FrozenInput struct {
 }
 
 type ExecutionIdentity struct {
-	Requested     CamRequest `json:"requested"`
-	Executed      CamRequest `json:"executed"`
-	FormatVersion int        `json:"format_version"`
-	CheckState    string     `json:"check_state"`
+	Requested          CamRequest      `json:"requested"`
+	Executed           CamRequest      `json:"executed"`
+	FormatVersion      int             `json:"format_version"`
+	CheckState         string          `json:"check_state"`
+	SurfacePlacement   json.RawMessage `json:"surface_placement,omitempty"`
+	JobSHA256          string          `json:"job_sha256,omitempty"`
+	JobProfile         *MachineProfile `json:"job_profile,omitempty"`
+	JobCoordinateSpace string          `json:"job_coordinate_space,omitempty"`
+	JobUnit            string          `json:"job_unit,omitempty"`
 }
 
 type Job struct {
@@ -168,30 +178,36 @@ type WorkerSourceManifest struct {
 }
 
 type WorkerTerminal struct {
-	SchemaVersion   int    `json:"schemaVersion"`
-	State           string `json:"state"`
-	Stale           bool   `json:"stale"`
-	SourceRevision  int64  `json:"sourceRevision"`
-	PlanHash        string `json:"planHash"`
-	PhysicalMachine bool   `json:"physicalMachine"`
-	Validation      string `json:"validation"`
-	PreviewBytes    int64  `json:"previewBytes"`
-	JobBytes        int64  `json:"jobBytes"`
-	JobMIME         string `json:"jobMime"`
-	JobExtension    string `json:"jobExtension"`
-	PanelLayoutID   string `json:"panelLayoutId"`
+	SchemaVersion      int             `json:"schemaVersion"`
+	State              string          `json:"state"`
+	Stale              bool            `json:"stale"`
+	SourceRevision     int64           `json:"sourceRevision"`
+	PlanHash           string          `json:"planHash"`
+	PhysicalMachine    bool            `json:"physicalMachine"`
+	Validation         string          `json:"validation"`
+	PreviewBytes       int64           `json:"previewBytes"`
+	JobBytes           int64           `json:"jobBytes"`
+	JobMIME            string          `json:"jobMime"`
+	JobExtension       string          `json:"jobExtension"`
+	PanelLayoutID      string          `json:"panelLayoutId,omitempty"`
+	SurfaceBindingID   string          `json:"surfaceBindingId,omitempty"`
+	JobSHA256          string          `json:"jobSha256,omitempty"`
+	JobProfile         *MachineProfile `json:"jobProfile,omitempty"`
+	JobCoordinateSpace string          `json:"jobCoordinateSpace,omitempty"`
+	JobUnit            string          `json:"jobUnit,omitempty"`
 }
 
 type WorkerCAMManifest struct {
-	Requested       CamRequest        `json:"requested"`
-	Executed        CamRequest        `json:"executed"`
-	Terminal        WorkerTerminal    `json:"terminal"`
-	PlanHash        string            `json:"planHash"`
-	PhysicalMachine bool              `json:"physicalMachine"`
-	Validation      string            `json:"validation"`
-	Plan            ManifestArtifact  `json:"plan"`
-	Preview         ManifestArtifact  `json:"preview"`
-	Job             *ManifestArtifact `json:"job,omitempty"`
+	Requested        CamRequest        `json:"requested"`
+	Executed         CamRequest        `json:"executed"`
+	Terminal         WorkerTerminal    `json:"terminal"`
+	PlanHash         string            `json:"planHash"`
+	PhysicalMachine  bool              `json:"physicalMachine"`
+	Validation       string            `json:"validation"`
+	SurfacePlacement json.RawMessage   `json:"surfacePlacement,omitempty"`
+	Plan             ManifestArtifact  `json:"plan"`
+	Preview          ManifestArtifact  `json:"preview"`
+	Job              *ManifestArtifact `json:"job,omitempty"`
 }
 
 type WorkerManifest struct {

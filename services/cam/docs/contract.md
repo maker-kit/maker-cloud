@@ -1,9 +1,11 @@
 # Cloud CAM task contract v1
 
-This contract is limited to maker-sdk panel-layout CAM with
-cavo-virtual-c-v1 version 1. Surface binding, router/FDM inputs,
-physical-machine claims, arbitrary URLs, server paths and commands are not
-accepted.
+This contract is limited to maker-sdk virtual CAM with `cavo-virtual-c-v1`
+version 1. `cam_request` is a strict union: exactly one of `panelLayoutId` for
+audited sheet-layout cutting or `surfaceBindingId` for surface-local engraving
+is required. Router/FDM inputs, physical-machine claims, caller-provided
+object/frame/bounds selection, arbitrary URLs, server paths and commands are
+not accepted.
 
 ## HTTP
 
@@ -33,6 +35,21 @@ POST /v1/cam/jobs
       },
       "sdk_version": "0.1.0"
     }
+
+The surface form changes only the scope field:
+
+    {
+      "schemaVersion": 1,
+      "sourceRevision": 2,
+      "machineProfile": {"id": "cavo-virtual-c-v1", "version": "1"},
+      "toleranceMm": 0.05,
+      "surfaceBindingId": "front-decoration"
+    }
+
+`panelLayoutId` and `surfaceBindingId` cannot both be present or both be
+absent. The service does not accept `objectIds`, frames, bounds or a physical
+profile from the caller; the SDK worker resolves the complete persisted scope
+from the frozen archive.
 
 The service verifies and copies the controlled object before queueing. It does
 not pass object_ref to the worker. sdk_version is checked against the worker's
@@ -69,6 +86,10 @@ GET /v1/cam/jobs/{job_id}
 States are queued, running, succeeded, failed and cancelled. Successful output
 records frozen_input.source, imported_source, execution.requested,
 execution.executed, actual worker identity and verified artifact metadata.
+Surface results additionally expose `execution.surface_placement`, the
+verified job SHA/profile and `job_coordinate_space:"surface-local"` with
+`job_unit:"mm"`. They remain `physical_machine:false` and
+`validation:"virtual-runtime-only"`.
 
 For an explicit stale comparison:
 
@@ -87,8 +108,9 @@ Cancellation never publishes the worker output directory.
 ### Download
 
 GET /v1/cam/jobs/{job_id}/artifacts/{kind}, where kind is plan, preview or job.
-job exists only when the SDK reports job-reader capability. Only succeeded
-tasks expose artifacts.
+Surface CAM requires a verified job artifact. Panel CAM may omit job only when
+the SDK reports no job-reader capability. Only succeeded tasks expose
+artifacts.
 
 ### Errors
 
@@ -133,11 +155,14 @@ hash required by the SDK worker; the external API and stored metadata retain
 the sha256: prefix.
 
 The service accepts output/manifest.json only after independently checking
-archive/source facts, requested and executed CAM requests, actual SDK identity,
-virtual-only flags, artifact paths, regular-file status, size, SHA-256 and the
-plan header. It then renames the complete output directory into the task's
-published artifact directory. Failure or cancellation removes unpublished
-worker output.
+archive/source facts, the strict scope union, requested and executed CAM
+requests, actual SDK identity, virtual-only flags, artifact paths, regular-file
+status, size, SHA-256 and the plan header. Surface results must also have a
+schema v2 `surface-local` plan, identical manifest/plan `surfacePlacement`, a
+matching `surfaceBindingId`, `jobProfile`, `jobCoordinateSpace`, `jobUnit` and
+job SHA. Panel results retain the existing schema v3 `sheet-layout` checks. The
+complete output directory is renamed into the published artifact directory
+only after validation; failure or cancellation removes unpublished output.
 
 cmd/cam-fixture-worker implements the same file shape for isolated tests. Its
 manifest is diagnostic-marked and it is not a substitute for the maker-sdk
