@@ -21,6 +21,7 @@ type artifactRecord struct {
 }
 
 type jobRecord struct {
+	OwnerID            string             `json:"owner_id,omitempty"`
 	JobID              string             `json:"job_id"`
 	IdempotencyKey     string             `json:"idempotency_key"`
 	IdempotencyAliases []string           `json:"idempotency_aliases,omitempty"`

@@ -9,6 +9,27 @@ not accepted.
 
 ## HTTP
 
+Every CAM HTTP request, artifact GET and `/mcp` request requires
+`Authorization: Bearer <User JWT>`. Only `GET /healthz` is public. The service
+verifies the existing User Ed25519 signature (`alg:EdDSA`), nonempty `sub` and
+unexpired Unix-seconds `exp` using the advertised User public verification key.
+Configure exactly one of `CAM_USER_VERIFICATION_PUBLIC_KEY` (PEM) or
+`CAM_USER_VERIFICATION_PUBLIC_KEY_FILE` (PEM file). Missing/invalid key prevents
+startup; no private signing key is needed. Authentication errors return HTTP
+401, `WWW-Authenticate: Bearer` and `{"code":"unauthenticated"}`.
+
+The verified `sub` owns uploaded references, jobs, idempotency keys and cache
+entries. Client owner fields are not accepted and `X-Iot-Owner-Id` grants no
+authority. A valid JWT for another owner cannot reuse a reference, read/cancel
+a job or download its artifacts, even with identical input bytes and hashes.
+Ownerless legacy jobs/objects are not exposed, indexed or resumed. No fallback
+adopts them. Owner is private stored metadata, not an API field.
+
+Use a fixed same-origin browser proxy preserving Authorization. No wildcard
+CORS is added. Authentication still runs inside CAM. JWTs never go in query
+parameters, signed-object requests, archives or logs. A 401 requires normal
+User reauthentication; CAM introduces no refresh/logout/account endpoint.
+
 ### Upload a controlled archive
 
 `POST /v1/cam/archives` accepts the raw frozen `.cavo` bytes with
@@ -31,12 +52,9 @@ Response 201:
       }
     }
 
-This route is a development/internal compute ingress, not anonymous public
-storage. It has no CORS or user identity implementation. Local development
-keeps the service on loopback and uses a PWA dev proxy. Production must expose
-the same shape through a same-origin gateway that scopes the returned archive
-and subsequent job IDs to a verified user or isolated anonymous session. The
-internal CAM service must not be directly internet-facing.
+This route is authenticated compute ingress. Local development keeps the
+service on loopback and uses a PWA dev proxy; production uses a same-origin
+HTTPS entry. Bare anonymous uploads are never enabled by the upload flag.
 
 The upload creates only a frozen CAM input. It does not create a cloud project,
 editable workspace, archive library or synchronization authority. Retention of
@@ -104,9 +122,12 @@ Response is 202 for a new task and 200 for an idempotent or cached task:
       "cache_hit": false
     }
 
-The same idempotency key and same normalized input returns the same task. The
-same key with different input returns idempotency_conflict. A queued, running
-or succeeded task with the same full digest is reused across different keys.
+Within one verified owner, the same idempotency key and same normalized input
+returns the same task. The same key with different input returns
+idempotency_conflict. A queued, running
+or succeeded task with the same full digest is reused across different keys
+only within that owner. The full input digest is not an access capability;
+owner is separately included in every cache/idempotency index key.
 Failed and cancelled tasks are not cache candidates.
 
 The digest covers archive identity, frozen source head/revision, the complete
@@ -146,18 +167,24 @@ Surface CAM requires a verified job artifact. Panel CAM may omit job only when
 the SDK reports no job-reader capability. Only succeeded tasks expose
 artifacts.
 
+Artifact paths require the same Bearer header as job reads. They return bytes
+with the recorded MIME, size and ETag, with `Cache-Control: no-store`. They are
+not public or signed URLs; the browser must use an authenticated fetch and
+check the published size/SHA before consuming the bytes.
+
 ### Errors
 
 HTTP responses use a JSON object with code:
 
 | Code | HTTP | Meaning |
 | --- | ---: | --- |
+| unauthenticated | 401 | Missing, malformed, invalid-signature or expired User JWT |
 | invalid_argument | 400 | Unsupported schema/profile/parameters or malformed request |
 | archive_too_large | 413 | Uploaded archive exceeds 512 MiB |
-| archive_not_found | 404 | Controlled object does not exist or is not a regular file |
+| archive_not_found | 404 | Controlled object is absent, belongs to another owner, is ownerless legacy data or is not a regular file |
 | archive_mismatch | 422 | Declared archive size/hash differs from controlled bytes |
 | idempotency_conflict | 409 | Key was already used for a different full input |
-| job_not_found | 404 | Unknown task |
+| job_not_found | 404 | Unknown, other-owner or ownerless legacy task (including artifact/cancel requests) |
 | job_not_cancellable | 409 | Task is already terminal |
 | artifact_not_found | 404 | Task is not successful or kind was not published |
 | internal_error | 500 | Persistence or service failure |
@@ -168,7 +195,9 @@ worker_failed or worker_contract_violation code.
 
 ## MCP
 
-The streamable HTTP MCP endpoint is /mcp.
+The streamable HTTP MCP endpoint is /mcp. Every HTTP request including
+initialize and discovery requires the same User Bearer header. MCP tools use
+the same verified-owner application service; MCP cannot bypass HTTP isolation.
 
 - cam.job.create: same input and output as HTTP create.
 - cam.job.get: job_id plus optional current source head and revision.

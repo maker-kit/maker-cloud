@@ -15,6 +15,7 @@ import (
 
 type HTTPOptions struct {
 	ArchiveUploadEnabled bool
+	Verifier             TokenVerifier
 }
 
 func HTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
@@ -69,7 +70,7 @@ func HTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
 			writeError(w, cam.ErrInvalidArgument)
 			return
 		}
-		job, err := service.Get(r.PathValue("job_id"), current)
+		job, err := service.Get(r.Context(), r.PathValue("job_id"), current)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -81,7 +82,7 @@ func HTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
 			writeError(w, cam.ErrInvalidArgument)
 			return
 		}
-		job, err := service.Cancel(r.PathValue("job_id"))
+		job, err := service.Cancel(r.Context(), r.PathValue("job_id"))
 		if err != nil {
 			writeError(w, err)
 			return
@@ -89,7 +90,7 @@ func HTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
 		writeJSON(w, http.StatusAccepted, job)
 	})
 	mux.HandleFunc("GET /v1/cam/jobs/{job_id}/artifacts/{kind}", func(w http.ResponseWriter, r *http.Request) {
-		artifact, path, err := service.ArtifactPath(r.PathValue("job_id"), r.PathValue("kind"))
+		artifact, path, err := service.ArtifactPath(r.Context(), r.PathValue("job_id"), r.PathValue("kind"))
 		if err != nil {
 			writeError(w, err)
 			return
@@ -103,11 +104,18 @@ func HTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
 		w.Header().Set("Content-Type", artifact.MIMEType)
 		w.Header().Set("Content-Length", strconv.FormatInt(artifact.SizeBytes, 10))
 		w.Header().Set("ETag", "\""+strings.TrimPrefix(artifact.SHA256, "sha256:")+"\"")
-		w.Header().Set("Cache-Control", "private, immutable")
+		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.Copy(w, file)
 	})
-	return mux
+	protected := authenticated(mux, options.Verifier)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})
 }
 
 func decodeStrict(w http.ResponseWriter, r *http.Request, target any) error {
@@ -143,6 +151,8 @@ func currentSource(r *http.Request) (*cam.SourceIdentity, error) {
 func writeError(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, "internal_error"
 	switch {
+	case errors.Is(err, cam.ErrUnauthenticated):
+		status, code = http.StatusUnauthorized, "unauthenticated"
 	case errors.Is(err, cam.ErrInvalidArgument):
 		status, code = http.StatusBadRequest, "invalid_argument"
 	case errors.Is(err, cam.ErrArchiveTooLarge):

@@ -3,6 +3,7 @@ package cam
 import "errors"
 
 var (
+	ErrUnauthenticated     = errors.New("cam: unauthenticated")
 	ErrInvalidArgument     = errors.New("cam: invalid argument")
 	ErrArchiveTooLarge     = errors.New("cam: archive exceeds size limit")
 	ErrObjectNotFound      = errors.New("cam: controlled archive not found")

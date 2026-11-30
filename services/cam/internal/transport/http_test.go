@@ -32,12 +32,13 @@ func newHTTPService(t *testing.T) (*cam.Service, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return service, objectRoot
+	ownerHash := sha256.Sum256([]byte("test-owner"))
+	return service, filepath.Join(objectRoot, hex.EncodeToString(ownerHash[:]))
 }
 
 func TestControlledArchiveUploadAndCreate(t *testing.T) {
 	service, objectRoot := newHTTPService(t)
-	handler := HTTPHandler(service, HTTPOptions{ArchiveUploadEnabled: true})
+	handler := testHTTPHandler(service, HTTPOptions{ArchiveUploadEnabled: true})
 	archiveBytes := []byte("controlled cavo archive bytes")
 	upload := httptest.NewRequest(http.MethodPost, "/v1/cam/archives", strings.NewReader(string(archiveBytes)))
 	upload.Header.Set("Content-Type", cam.ArchiveMIME)
@@ -97,12 +98,12 @@ func TestArchiveUploadIsDisabledByDefaultAndBounded(t *testing.T) {
 	disabled := httptest.NewRequest(http.MethodPost, "/v1/cam/archives", strings.NewReader("archive"))
 	disabled.Header.Set("Content-Type", cam.ArchiveMIME)
 	disabledRecorder := httptest.NewRecorder()
-	HTTPHandler(service).ServeHTTP(disabledRecorder, disabled)
+	testHTTPHandler(service).ServeHTTP(disabledRecorder, disabled)
 	if disabledRecorder.Code != http.StatusNotFound {
 		t.Fatalf("disabled response = %d", disabledRecorder.Code)
 	}
 
-	handler := HTTPHandler(service, HTTPOptions{ArchiveUploadEnabled: true})
+	handler := testHTTPHandler(service, HTTPOptions{ArchiveUploadEnabled: true})
 	oversized := httptest.NewRequest(http.MethodPost, "/v1/cam/archives", strings.NewReader("archive"))
 	oversized.Header.Set("Content-Type", cam.ArchiveMIME)
 	oversized.ContentLength = cam.MaxArchiveBytes + 1
@@ -156,8 +157,29 @@ func TestCreateRejectsCallerControlledSurfaceObjects(t *testing.T) {
 }`
 	request := httptest.NewRequest(http.MethodPost, "/v1/cam/jobs", strings.NewReader(body))
 	recorder := httptest.NewRecorder()
-	HTTPHandler(nil).ServeHTTP(recorder, request)
+	testHTTPHandler(nil).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), `"code":"invalid_argument"`) {
 		t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
 	}
+}
+
+type testTokenVerifier struct{}
+
+func (testTokenVerifier) Verify(raw string) (string, error) {
+	if raw != "test-token" {
+		return "", cam.ErrUnauthenticated
+	}
+	return "test-owner", nil
+}
+func testHTTPHandler(service *cam.Service, configured ...HTTPOptions) http.Handler {
+	var options HTTPOptions
+	if len(configured) > 0 {
+		options = configured[0]
+	}
+	options.Verifier = testTokenVerifier{}
+	handler := HTTPHandler(service, options)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer test-token")
+		handler.ServeHTTP(w, r)
+	})
 }

@@ -20,7 +20,7 @@ type cancelInput struct {
 	JobID string `json:"job_id" jsonschema:"CAM task identifier"`
 }
 
-func MCPHandler(service *cam.Service) http.Handler {
+func MCPHandler(service *cam.Service, verifier TokenVerifier) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "maker-cloud/cam", Version: "0.1.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "cam.job.create", Description: "Freeze a controlled Cavo archive and enqueue virtual panel-layout or surface-local CAM."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, input cam.CreateInput) (*mcp.CallToolResult, cam.CreateResult, error) {
@@ -28,7 +28,7 @@ func MCPHandler(service *cam.Service) http.Handler {
 			return toolResult(value, err)
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "cam.job.get", Description: "Read CAM task state and artifact metadata."},
-		func(_ context.Context, _ *mcp.CallToolRequest, input getInput) (*mcp.CallToolResult, cam.Job, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, input getInput) (*mcp.CallToolResult, cam.Job, error) {
 			var current *cam.SourceIdentity
 			if input.CurrentSourceHead != "" || input.CurrentSourceRevision != 0 {
 				if input.CurrentSourceHead == "" || input.CurrentSourceRevision <= 0 {
@@ -36,16 +36,16 @@ func MCPHandler(service *cam.Service) http.Handler {
 				}
 				current = &cam.SourceIdentity{HeadToken: input.CurrentSourceHead, Revision: input.CurrentSourceRevision}
 			}
-			value, err := service.Get(input.JobID, current)
+			value, err := service.Get(ctx, input.JobID, current)
 			return toolResult(value, err)
 		})
 	mcp.AddTool(server, &mcp.Tool{Name: "cam.job.cancel", Description: "Cancel a queued or running CAM task before artifact publication."},
-		func(_ context.Context, _ *mcp.CallToolRequest, input cancelInput) (*mcp.CallToolResult, cam.Job, error) {
-			value, err := service.Cancel(input.JobID)
+		func(ctx context.Context, _ *mcp.CallToolRequest, input cancelInput) (*mcp.CallToolResult, cam.Job, error) {
+			value, err := service.Cancel(ctx, input.JobID)
 			return toolResult(value, err)
 		})
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	return authenticated(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}), verifier)
 }
 
 func toolResult[T any](value T, err error) (*mcp.CallToolResult, T, error) {
@@ -54,6 +54,8 @@ func toolResult[T any](value T, err error) (*mcp.CallToolResult, T, error) {
 	}
 	code := "internal_error"
 	switch {
+	case errors.Is(err, cam.ErrUnauthenticated):
+		code = "unauthenticated"
 	case errors.Is(err, cam.ErrInvalidArgument):
 		code = "invalid_argument"
 	case errors.Is(err, cam.ErrObjectNotFound):

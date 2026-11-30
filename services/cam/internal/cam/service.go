@@ -96,6 +96,10 @@ func (s *Service) load() error {
 		return err
 	}
 	for _, record := range records {
+		// Legacy records have no verified owner. Do not expose, index or resume them.
+		if record.OwnerID == "" {
+			continue
+		}
 		if record.Status == StatusRunning {
 			now := newTimeJSON(s.now().UnixNano())
 			record.Status = StatusFailed
@@ -107,9 +111,9 @@ func (s *Service) load() error {
 			}
 		}
 		s.jobs[record.JobID] = record
-		s.idempotency[record.IdempotencyKey] = record.JobID
+		s.idempotency[ownerKey(record.OwnerID, record.IdempotencyKey)] = record.JobID
 		for _, key := range record.IdempotencyAliases {
-			s.idempotency[key] = record.JobID
+			s.idempotency[ownerKey(record.OwnerID, key)] = record.JobID
 		}
 		s.index(record)
 	}
@@ -134,7 +138,11 @@ func (s *Service) Start(ctx context.Context) {
 	})
 }
 
-func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, error) {
+func (s *Service) Create(ctx context.Context, input CreateInput) (CreateResult, error) {
+	owner := ownerFromContext(ctx)
+	if owner == "" {
+		return CreateResult{}, ErrUnauthenticated
+	}
 	if err := validateCreateInput(input); err != nil {
 		return CreateResult{}, err
 	}
@@ -148,13 +156,14 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 	}
 	jobDir := s.store.jobDir(jobID)
 	archivePath := filepath.Join(jobDir, "input", "source.cavo")
-	if err := s.freezeArchive(input.Archive, archivePath); err != nil {
+	if err := s.freezeArchive(owner, input.Archive, archivePath); err != nil {
 		_ = os.RemoveAll(jobDir)
 		return CreateResult{}, err
 	}
 
 	s.mu.Lock()
-	if existingID, ok := s.idempotency[input.IdempotencyKey]; ok {
+	idempotencyKey, cacheKey := ownerKey(owner, input.IdempotencyKey), ownerKey(owner, digest)
+	if existingID, ok := s.idempotency[idempotencyKey]; ok {
 		existing := s.jobs[existingID]
 		if existing.InputDigest != digest {
 			s.mu.Unlock()
@@ -166,9 +175,9 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 		_ = os.RemoveAll(jobDir)
 		return result, nil
 	}
-	if existingID, ok := s.active[digest]; ok {
+	if existingID, ok := s.active[cacheKey]; ok {
 		existing := s.jobs[existingID]
-		s.idempotency[input.IdempotencyKey] = existingID
+		s.idempotency[idempotencyKey] = existingID
 		existing.IdempotencyAliases = append(existing.IdempotencyAliases, input.IdempotencyKey)
 		_ = s.store.save(existing)
 		result := CreateResult{Job: s.view(existing, nil), Reused: true}
@@ -176,9 +185,9 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 		_ = os.RemoveAll(jobDir)
 		return result, nil
 	}
-	if existingID, ok := s.succeeded[digest]; ok {
+	if existingID, ok := s.succeeded[cacheKey]; ok {
 		existing := s.jobs[existingID]
-		s.idempotency[input.IdempotencyKey] = existingID
+		s.idempotency[idempotencyKey] = existingID
 		existing.IdempotencyAliases = append(existing.IdempotencyAliases, input.IdempotencyKey)
 		_ = s.store.save(existing)
 		result := CreateResult{Job: s.view(existing, nil), Reused: true, CacheHit: true}
@@ -188,7 +197,8 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 	}
 	now := newTimeJSON(s.now().UnixNano())
 	record := &jobRecord{
-		JobID: jobID, IdempotencyKey: input.IdempotencyKey, Status: StatusQueued, InputDigest: digest,
+		OwnerID: owner,
+		JobID:   jobID, IdempotencyKey: input.IdempotencyKey, Status: StatusQueued, InputDigest: digest,
 		FrozenInput: FrozenInput{
 			Archive: input.Archive, Source: input.Source, CAMRequest: input.CAMRequest, SDKVersion: input.SDKVersion,
 			WorkerArtifactSHA256: s.workerArtifactSHA256,
@@ -201,8 +211,8 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 		return CreateResult{}, err
 	}
 	s.jobs[jobID] = record
-	s.idempotency[input.IdempotencyKey] = jobID
-	s.active[digest] = jobID
+	s.idempotency[idempotencyKey] = jobID
+	s.active[cacheKey] = jobID
 	result := CreateResult{Job: s.view(record, nil)}
 	started := s.started
 	s.mu.Unlock()
@@ -215,10 +225,18 @@ func (s *Service) Create(_ context.Context, input CreateInput) (CreateResult, er
 // UploadArchive stores bytes under a server-generated opaque reference.
 // Callers never choose a filesystem path or object reference.
 func (s *Service) UploadArchive(ctx context.Context, source io.Reader) (UploadResult, error) {
+	owner := ownerFromContext(ctx)
+	if owner == "" {
+		return UploadResult{}, ErrUnauthenticated
+	}
 	if source == nil {
 		return UploadResult{}, ErrInvalidArgument
 	}
-	tmp, err := os.CreateTemp(s.objectRoot, ".upload-*.cavo")
+	objectRoot := s.ownerObjectRoot(owner)
+	if err := os.MkdirAll(objectRoot, 0o700); err != nil {
+		return UploadResult{}, err
+	}
+	tmp, err := os.CreateTemp(objectRoot, ".upload-*.cavo")
 	if err != nil {
 		return UploadResult{}, err
 	}
@@ -250,7 +268,7 @@ func (s *Service) UploadArchive(ctx context.Context, source io.Reader) (UploadRe
 		if err != nil {
 			return UploadResult{}, err
 		}
-		if err := os.Link(tmpName, filepath.Join(s.objectRoot, objectRef+".cavo")); err != nil {
+		if err := os.Link(tmpName, filepath.Join(objectRoot, objectRef+".cavo")); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				continue
 			}
@@ -264,20 +282,28 @@ func (s *Service) UploadArchive(ctx context.Context, source io.Reader) (UploadRe
 	return UploadResult{}, errors.New("cam: could not allocate archive reference")
 }
 
-func (s *Service) Get(jobID string, current *SourceIdentity) (Job, error) {
+func (s *Service) Get(ctx context.Context, jobID string, current *SourceIdentity) (Job, error) {
+	owner := ownerFromContext(ctx)
+	if owner == "" {
+		return Job{}, ErrUnauthenticated
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, ok := s.jobs[jobID]
-	if !ok {
+	if !ok || record.OwnerID != owner {
 		return Job{}, ErrJobNotFound
 	}
 	return s.view(record, current), nil
 }
 
-func (s *Service) Cancel(jobID string) (Job, error) {
+func (s *Service) Cancel(ctx context.Context, jobID string) (Job, error) {
+	owner := ownerFromContext(ctx)
+	if owner == "" {
+		return Job{}, ErrUnauthenticated
+	}
 	s.mu.Lock()
 	record, ok := s.jobs[jobID]
-	if !ok {
+	if !ok || record.OwnerID != owner {
 		s.mu.Unlock()
 		return Job{}, ErrJobNotFound
 	}
@@ -291,7 +317,7 @@ func (s *Service) Cancel(jobID string) (Job, error) {
 		now := newTimeJSON(s.now().UnixNano())
 		record.Status = StatusCancelled
 		record.FinishedAt = &now
-		delete(s.active, record.InputDigest)
+		delete(s.active, ownerKey(record.OwnerID, record.InputDigest))
 		_ = s.store.save(record)
 		result := s.view(record, nil)
 		s.mu.Unlock()
@@ -308,11 +334,15 @@ func (s *Service) Cancel(jobID string) (Job, error) {
 	return result, nil
 }
 
-func (s *Service) ArtifactPath(jobID, kind string) (Artifact, string, error) {
+func (s *Service) ArtifactPath(ctx context.Context, jobID, kind string) (Artifact, string, error) {
+	owner := ownerFromContext(ctx)
+	if owner == "" {
+		return Artifact{}, "", ErrUnauthenticated
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record, ok := s.jobs[jobID]
-	if !ok {
+	if !ok || record.OwnerID != owner {
 		return Artifact{}, "", ErrJobNotFound
 	}
 	if record.Status != StatusSucceeded {
@@ -409,8 +439,8 @@ func (s *Service) runJob(parent context.Context, jobID string) {
 	record.UpdatedAt = now
 	record.FinishedAt = &now
 	delete(s.running, jobID)
-	delete(s.active, record.InputDigest)
-	s.succeeded[record.InputDigest] = jobID
+	delete(s.active, ownerKey(record.OwnerID, record.InputDigest))
+	s.succeeded[ownerKey(record.OwnerID, record.InputDigest)] = jobID
 	_ = s.store.save(record)
 	s.mu.Unlock()
 }
@@ -426,7 +456,7 @@ func (s *Service) finishFailed(jobID string, diagnostics []Diagnostic, err error
 	record.UpdatedAt = now
 	record.FinishedAt = &now
 	delete(s.running, jobID)
-	delete(s.active, record.InputDigest)
+	delete(s.active, ownerKey(record.OwnerID, record.InputDigest))
 	_ = s.store.save(record)
 }
 
@@ -442,7 +472,7 @@ func (s *Service) finishCancelled(jobID string, diagnostics []Diagnostic) {
 	record.UpdatedAt = now
 	record.FinishedAt = &now
 	delete(s.running, jobID)
-	delete(s.active, record.InputDigest)
+	delete(s.active, ownerKey(record.OwnerID, record.InputDigest))
 	_ = s.store.save(record)
 }
 
@@ -465,8 +495,8 @@ func (s *Service) workerRequest(record *jobRecord) WorkerRequest {
 	}
 }
 
-func (s *Service) freezeArchive(ref ArchiveRef, destination string) error {
-	source := filepath.Join(s.objectRoot, ref.ObjectRef+".cavo")
+func (s *Service) freezeArchive(owner string, ref ArchiveRef, destination string) error {
+	source := filepath.Join(s.ownerObjectRoot(owner), ref.ObjectRef+".cavo")
 	info, err := os.Lstat(source)
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrObjectNotFound
@@ -770,9 +800,9 @@ func (s *Service) publicArtifact(jobID string, record artifactRecord) Artifact {
 func (s *Service) index(record *jobRecord) {
 	switch record.Status {
 	case StatusQueued, StatusRunning:
-		s.active[record.InputDigest] = record.JobID
+		s.active[ownerKey(record.OwnerID, record.InputDigest)] = record.JobID
 	case StatusSucceeded:
-		s.succeeded[record.InputDigest] = record.JobID
+		s.succeeded[ownerKey(record.OwnerID, record.InputDigest)] = record.JobID
 	}
 }
 

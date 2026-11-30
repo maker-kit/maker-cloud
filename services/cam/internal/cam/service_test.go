@@ -68,7 +68,7 @@ func (r mutatingRunner) Run(ctx context.Context, request cam.WorkerRequest, requ
 func TestRuleBoxLifecycleArtifactsAndCache(t *testing.T) {
 	service, input, cancel := newFixtureService(t, validArchive(t))
 	defer cancel()
-	created, err := service.Create(context.Background(), input)
+	created, err := service.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestRuleBoxLifecycleArtifactsAndCache(t *testing.T) {
 		t.Fatalf("artifacts = %#v", job.Artifacts)
 	}
 	for _, kind := range []string{"plan", "preview", "job"} {
-		artifact, path, err := service.ArtifactPath(job.JobID, kind)
+		artifact, path, err := service.ArtifactPath(testContext(), job.JobID, kind)
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
@@ -104,18 +104,18 @@ func TestRuleBoxLifecycleArtifactsAndCache(t *testing.T) {
 			t.Fatalf("%s metadata mismatch", kind)
 		}
 	}
-	sameKey, err := service.Create(context.Background(), input)
+	sameKey, err := service.Create(testContext(), input)
 	if err != nil || !sameKey.Reused || !sameKey.CacheHit || sameKey.Job.JobID != job.JobID {
 		t.Fatalf("same key result = %#v, err = %v", sameKey, err)
 	}
 	input.IdempotencyKey = "rule-box-second-client"
-	cached, err := service.Create(context.Background(), input)
+	cached, err := service.Create(testContext(), input)
 	if err != nil || !cached.Reused || !cached.CacheHit || cached.Job.JobID != job.JobID {
 		t.Fatalf("cache result = %#v, err = %v", cached, err)
 	}
 	current := input.Source
 	current.Revision++
-	view, err := service.Get(job.JobID, &current)
+	view, err := service.Get(testContext(), job.JobID, &current)
 	if err != nil || view.Stale == nil || !*view.Stale {
 		t.Fatalf("stale view = %#v, err = %v", view.Stale, err)
 	}
@@ -127,7 +127,7 @@ func TestSurfaceBindingLifecycleAndCacheSeparation(t *testing.T) {
 	input.IdempotencyKey = "surface-request"
 	input.CAMRequest.PanelLayoutID = ""
 	input.CAMRequest.SurfaceBindingID = "tabletop-decoration"
-	created, err := service.Create(context.Background(), input)
+	created, err := service.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestSurfaceBindingLifecycleAndCacheSeparation(t *testing.T) {
 		len(job.Execution.SurfacePlacement) == 0 || !strings.HasPrefix(job.Execution.JobSHA256, "sha256:") {
 		t.Fatalf("surface execution = %#v", job.Execution)
 	}
-	artifact, path, err := service.ArtifactPath(job.JobID, "job")
+	artifact, path, err := service.ArtifactPath(testContext(), job.JobID, "job")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestSurfaceBindingLifecycleAndCacheSeparation(t *testing.T) {
 	panel.IdempotencyKey = "panel-after-surface"
 	panel.CAMRequest.SurfaceBindingID = ""
 	panel.CAMRequest.PanelLayoutID = "furniture-demo-box-layout"
-	panelResult, err := service.Create(context.Background(), panel)
+	panelResult, err := service.Create(testContext(), panel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,13 +180,13 @@ func TestSurfaceRequestUnionAndManifestValidation(t *testing.T) {
 	both := input
 	both.IdempotencyKey = "both-scopes"
 	both.CAMRequest.SurfaceBindingID = "tabletop-decoration"
-	if _, err := service.Create(context.Background(), both); !errors.Is(err, cam.ErrInvalidArgument) {
+	if _, err := service.Create(testContext(), both); !errors.Is(err, cam.ErrInvalidArgument) {
 		t.Fatalf("both scopes error = %v", err)
 	}
 	neither := input
 	neither.IdempotencyKey = "no-scope"
 	neither.CAMRequest.PanelLayoutID = ""
-	if _, err := service.Create(context.Background(), neither); !errors.Is(err, cam.ErrInvalidArgument) {
+	if _, err := service.Create(testContext(), neither); !errors.Is(err, cam.ErrInvalidArgument) {
 		t.Fatalf("missing scope error = %v", err)
 	}
 
@@ -207,7 +207,7 @@ func TestSurfaceRequestUnionAndManifestValidation(t *testing.T) {
 			surface.IdempotencyKey = strings.ReplaceAll(name, " ", "-")
 			surface.CAMRequest.PanelLayoutID = ""
 			surface.CAMRequest.SurfaceBindingID = "tabletop-decoration"
-			ctx, stop := context.WithCancel(context.Background())
+			ctx, stop := context.WithCancel(testContext())
 			defer stop()
 			service, err := cam.NewService(cam.Config{
 				ObjectRoot: filepath.Join(root, "objects"), StateRoot: filepath.Join(root, "state"),
@@ -217,7 +217,7 @@ func TestSurfaceRequestUnionAndManifestValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			service.Start(ctx)
-			created, err := service.Create(context.Background(), surface)
+			created, err := service.Create(testContext(), surface)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,18 +232,18 @@ func TestSurfaceRequestUnionAndManifestValidation(t *testing.T) {
 func TestIdempotencyConflictAndDigestSeparation(t *testing.T) {
 	service, input, cancel := newFixtureService(t, validArchive(t))
 	defer cancel()
-	first, err := service.Create(context.Background(), input)
+	first, err := service.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForTerminal(t, service, first.Job.JobID)
 	changed := input
 	changed.SDKVersion = "maker-sdk-test-2"
-	if _, err := service.Create(context.Background(), changed); !errors.Is(err, cam.ErrIdempotencyConflict) {
+	if _, err := service.Create(testContext(), changed); !errors.Is(err, cam.ErrIdempotencyConflict) {
 		t.Fatalf("same-key changed input error = %v", err)
 	}
 	changed.IdempotencyKey = "changed-sdk"
-	second, err := service.Create(context.Background(), changed)
+	second, err := service.Create(testContext(), changed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestIdempotencyConflictAndDigestSeparation(t *testing.T) {
 	sourceChanged.Source.Revision++
 	sourceChanged.Source.HeadToken = "sha256:" + string(bytes.Repeat([]byte{'b'}, 64))
 	sourceChanged.CAMRequest.SourceRevision = sourceChanged.Source.Revision
-	third, err := service.Create(context.Background(), sourceChanged)
+	third, err := service.Create(testContext(), sourceChanged)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestIdempotencyConflictAndDigestSeparation(t *testing.T) {
 	unsupportedProfile := input
 	unsupportedProfile.IdempotencyKey = "profile-v2"
 	unsupportedProfile.CAMRequest.MachineProfile.Version = "2"
-	if _, err := service.Create(context.Background(), unsupportedProfile); !errors.Is(err, cam.ErrInvalidArgument) {
+	if _, err := service.Create(testContext(), unsupportedProfile); !errors.Is(err, cam.ErrInvalidArgument) {
 		t.Fatalf("unsupported profile error = %v", err)
 	}
 }
@@ -275,7 +275,7 @@ func TestIdempotencyConflictAndDigestSeparation(t *testing.T) {
 func TestWorkerArtifactDigestSeparatesCache(t *testing.T) {
 	root := t.TempDir()
 	input := writeObject(t, root, validArchive(t))
-	ctx1, cancel1 := context.WithCancel(context.Background())
+	ctx1, cancel1 := context.WithCancel(testContext())
 	firstService, err := cam.NewService(cam.Config{
 		ObjectRoot: filepath.Join(root, "objects"), StateRoot: filepath.Join(root, "state"),
 		WorkerArtifactSHA256: fixtureWorkerDigest, Runner: fixtureRunner{},
@@ -284,7 +284,7 @@ func TestWorkerArtifactDigestSeparatesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstService.Start(ctx1)
-	first, err := firstService.Create(context.Background(), input)
+	first, err := firstService.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestWorkerArtifactDigestSeparatesCache(t *testing.T) {
 
 	input.IdempotencyKey = "new-worker-build"
 	secondDigest := "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
-	ctx2, cancel2 := context.WithCancel(context.Background())
+	ctx2, cancel2 := context.WithCancel(testContext())
 	defer cancel2()
 	secondService, err := cam.NewService(cam.Config{
 		ObjectRoot: filepath.Join(root, "objects"), StateRoot: filepath.Join(root, "state"),
@@ -303,7 +303,7 @@ func TestWorkerArtifactDigestSeparatesCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondService.Start(ctx2)
-	second, err := secondService.Create(context.Background(), input)
+	second, err := secondService.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,19 +318,19 @@ func TestArchiveAndRequestRejections(t *testing.T) {
 	defer cancel()
 	wrongHash := input
 	wrongHash.Archive.SHA256 = "sha256:" + string(bytes.Repeat([]byte{'0'}, 64))
-	if _, err := service.Create(context.Background(), wrongHash); !errors.Is(err, cam.ErrArchiveMismatch) {
+	if _, err := service.Create(testContext(), wrongHash); !errors.Is(err, cam.ErrArchiveMismatch) {
 		t.Fatalf("wrong hash error = %v", err)
 	}
 	wrongSize := input
 	wrongSize.IdempotencyKey = "wrong-size"
 	wrongSize.Archive.SizeBytes++
-	if _, err := service.Create(context.Background(), wrongSize); !errors.Is(err, cam.ErrArchiveMismatch) {
+	if _, err := service.Create(testContext(), wrongSize); !errors.Is(err, cam.ErrArchiveMismatch) {
 		t.Fatalf("wrong size error = %v", err)
 	}
 	badRequest := input
 	badRequest.IdempotencyKey = "bad-params"
 	badRequest.CAMRequest.ToleranceMM = 0
-	if _, err := service.Create(context.Background(), badRequest); !errors.Is(err, cam.ErrInvalidArgument) {
+	if _, err := service.Create(testContext(), badRequest); !errors.Is(err, cam.ErrInvalidArgument) {
 		t.Fatalf("bad request error = %v", err)
 	}
 }
@@ -338,7 +338,7 @@ func TestArchiveAndRequestRejections(t *testing.T) {
 func TestMalformedArchiveFailsWithoutArtifacts(t *testing.T) {
 	service, input, cancel := newFixtureService(t, []byte("not a cavo zip"))
 	defer cancel()
-	created, err := service.Create(context.Background(), input)
+	created, err := service.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestMalformedArchiveFailsWithoutArtifacts(t *testing.T) {
 	if job.Status != cam.StatusFailed || len(job.Artifacts) != 0 {
 		t.Fatalf("failed job = %#v", job)
 	}
-	if _, _, err := service.ArtifactPath(job.JobID, "plan"); !errors.Is(err, cam.ErrArtifactNotFound) {
+	if _, _, err := service.ArtifactPath(testContext(), job.JobID, "plan"); !errors.Is(err, cam.ErrArtifactNotFound) {
 		t.Fatalf("artifact error = %v", err)
 	}
 }
@@ -358,15 +358,15 @@ func TestQueuedCancellationHasNoArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := service.Create(context.Background(), input)
+	created, err := service.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	job, err := service.Cancel(created.Job.JobID)
+	job, err := service.Cancel(testContext(), created.Job.JobID)
 	if err != nil || job.Status != cam.StatusCancelled {
 		t.Fatalf("cancelled job = %#v, err = %v", job, err)
 	}
-	if _, _, err := service.ArtifactPath(job.JobID, "plan"); !errors.Is(err, cam.ErrArtifactNotFound) {
+	if _, _, err := service.ArtifactPath(testContext(), job.JobID, "plan"); !errors.Is(err, cam.ErrArtifactNotFound) {
 		t.Fatalf("artifact error = %v", err)
 	}
 }
@@ -379,10 +379,10 @@ func TestRunningCancellationHasNoArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(testContext())
 	defer cancel()
 	service.Start(ctx)
-	created, err := service.Create(context.Background(), input)
+	created, err := service.Create(testContext(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestRunningCancellationHasNoArtifacts(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("runner did not start")
 	}
-	if _, err := service.Cancel(created.Job.JobID); err != nil {
+	if _, err := service.Cancel(testContext(), created.Job.JobID); err != nil {
 		t.Fatal(err)
 	}
 	job := waitForTerminal(t, service, created.Job.JobID)
@@ -408,14 +408,15 @@ func newFixtureService(t *testing.T, archive []byte) (*cam.Service, cam.CreateIn
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(testContext())
 	service.Start(ctx)
 	return service, input, cancel
 }
 
 func writeObject(t *testing.T, root string, archive []byte) cam.CreateInput {
 	t.Helper()
-	objectRoot := filepath.Join(root, "objects")
+	ownerHash := sha256.Sum256([]byte("test-owner"))
+	objectRoot := filepath.Join(root, "objects", hex.EncodeToString(ownerHash[:]))
 	if err := os.MkdirAll(objectRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +465,7 @@ func waitForTerminal(t *testing.T, service *cam.Service, jobID string) cam.Job {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		job, err := service.Get(jobID, nil)
+		job, err := service.Get(testContext(), jobID, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -494,3 +495,7 @@ func digest(data []byte) string {
 }
 
 const fixtureWorkerDigest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+func testContext() context.Context {
+	return cam.WithOwner(context.Background(), "test-owner")
+}

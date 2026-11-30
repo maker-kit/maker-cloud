@@ -19,6 +19,22 @@ import (
 )
 
 func main() {
+	// Public verification material only; no User signing key or owner fallback.
+	publicPEM := os.Getenv("CAM_USER_VERIFICATION_PUBLIC_KEY")
+	if keyFile := os.Getenv("CAM_USER_VERIFICATION_PUBLIC_KEY_FILE"); keyFile != "" {
+		if publicPEM != "" {
+			log.Fatal("cam-service: configure one User verification key source")
+		}
+		data, err := os.ReadFile(keyFile)
+		if err != nil {
+			log.Fatal("cam-service: cannot read User verification public key file")
+		}
+		publicPEM = string(data)
+	}
+	verifier, err := transport.NewUserVerifier(publicPEM, nil)
+	if err != nil {
+		log.Fatal("cam-service: valid User Ed25519 verification public key is required")
+	}
 	workerPath := os.Getenv("CAM_WORKER_PATH")
 	if workerPath == "" {
 		log.Fatal("cam-service: CAM_WORKER_PATH is required")
@@ -26,7 +42,7 @@ func main() {
 	if filepath.Base(workerPath) == "cam-fixture-worker" && os.Getenv("CAM_ALLOW_FIXTURE_WORKER") != "1" {
 		log.Fatal("cam-service: fixture worker requires CAM_ALLOW_FIXTURE_WORKER=1")
 	}
-	workerPath, err := filepath.Abs(workerPath)
+	workerPath, err = filepath.Abs(workerPath)
 	if err != nil {
 		log.Fatalf("cam-service: worker path: %v", err)
 	}
@@ -50,9 +66,10 @@ func main() {
 	service.Start(ctx)
 
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", transport.MCPHandler(service))
+	mux.Handle("/mcp", transport.MCPHandler(service, verifier))
 	mux.Handle("/", transport.HTTPHandler(service, transport.HTTPOptions{
 		ArchiveUploadEnabled: os.Getenv("CAM_BROWSER_UPLOAD_ENABLED") == "1",
+		Verifier:             verifier,
 	}))
 	server := &http.Server{Addr: listenAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

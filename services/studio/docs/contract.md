@@ -147,11 +147,20 @@ The minimal browser sequence is:
 5. Download only the verified plan/preview/job paths returned by a succeeded
    task and recheck size/SHA/MIME in the browser.
 
-The raw archive route is disabled unless `CAM_BROWSER_UPLOAD_ENABLED=1`. Local
-development keeps it on loopback behind a PWA dev proxy. Production must put a
-same-origin identity facade in front of it and scope archive/job IDs to the
-verified user or isolated anonymous browser session. The bare internal route
-must not be anonymously exposed to the internet.
+The raw archive route is disabled unless `CAM_BROWSER_UPLOAD_ENABLED=1`.
+Every CAM HTTP/MCP request and artifact download requires
+`Authorization: Bearer <User JWT>`; only `/healthz` is public. CAM verifies the
+existing User EdDSA public key and binds references, jobs, cancellation,
+idempotency and cache to the verified `sub`. It ignores `X-Iot-Owner-Id` and
+accepts no client owner. Missing/invalid/expired JWT returns 401
+`{code:"unauthenticated"}`; another owner's or ownerless legacy job returns
+404 `job_not_found`, and another owner's archive returns 404
+`archive_not_found`. Artifact URLs are authenticated byte routes, requiring
+fetch with the same Bearer and size/hash checks, not anonymous image URLs.
+No anonymous CAM session fallback is implemented. Local development keeps it
+on loopback behind the fixed PWA proxy forwarding Authorization; production
+uses a same-origin HTTPS entry. See `services/cam/docs/contract.md` for the
+unchanged request/response fields and public-key startup configuration.
 
 Uploaded archives and terminal artifacts are short-lived task inputs/results,
 not a cloud project library. Retention and cleanup are deployment policy; the
