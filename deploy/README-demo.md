@@ -273,17 +273,20 @@ do not print `docker compose config` or container environment because they
 contain credentials. The current protected resolver override preserves
 the actual S3/broker endpoints and signing keys and must remain in the command.
 
-After the deployment owner authorizes the switch, run from `deploy/`:
+`browser-iot.py` resolves only IoT from the existing base and protected
+resolver override in memory. This avoids requiring a User signing private key
+just to interpolate an unused service. It checks all environment names/values,
+mounts, ports, networks and restart policy against the running IoT container,
+outputs no credential values, and preserves literal dollar signs in secrets.
+It uses the installed standalone `docker-compose` command. By default it only
+checks; it never writes a resolved configuration or credentials to disk.
+
+Review the immutable candidate, then after the deployment owner authorizes
+the switch, run from `deploy/`:
 
 ```sh
-IOT_BROWSER_IMAGE=sha256:<reviewed-candidate-id> \
-IOT_BROWSER_WS_ENABLED=true \
-IOT_BROWSER_ORIGINS=http://127.0.0.1:4173 \
-docker compose -p deploy --env-file .demo-env \
-  -f docker-compose.yml \
-  -f secrets/community-resolver-cutover.override.json \
-  -f docker-compose.browser.yml \
-  up -d --no-deps --no-build --pull never iot-server
+python3 browser-iot.py --image 'sha256:<reviewed-candidate-id>'
+python3 browser-iot.py --image 'sha256:<reviewed-candidate-id>' --apply
 ```
 
 Only `iot-server` is replaced. Its HTTP/file-ticket/relay connections briefly
@@ -298,8 +301,8 @@ one fixture Frame/response. Wrong JWT/App/secret or an unlisted origin must
 remain rejected. Check public Community artifact resolution as an existing
 downstream dependency. Do not send home/start to a real device for this check.
 
-Rollback uses the same command and protected configuration, replacing
-`IOT_BROWSER_IMAGE` with the recorded previous immutable image and
-`IOT_BROWSER_WS_ENABLED=false`. It replaces only IoT again and requires no
+Rollback uses `python3 browser-iot.py --image 'sha256:<previous-image-id>'
+--disable --apply` and the same original protected configuration. It replaces
+only IoT again and requires no
 data rollback. Keep the previous image until acceptance. This overlay does not
 start CAM; the independent loopback CAM command is in `services/cam/README.md`.
