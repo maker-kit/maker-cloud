@@ -1,0 +1,8 @@
+# Overlay only iot-server after the protected, existing deployment override.
+# Image is an immutable digest supplied by the deployment owner; no defaults.
+services:
+  iot-server:
+    image: "${IOT_BROWSER_IMAGE:?IOT_BROWSER_IMAGE must be an immutable image ID}"
+    environment:
+      IOT_BROWSER_WS_ENABLED: "${IOT_BROWSER_WS_ENABLED:-false}"
+      IOT_BROWSER_ORIGINS: "${IOT_BROWSER_ORIGINS:-}"

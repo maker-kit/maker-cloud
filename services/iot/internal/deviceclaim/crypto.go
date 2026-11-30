@@ -18,7 +18,8 @@ import (
 const secretBytes = 32
 
 type Claims struct {
-	UserID string
+	UserID    string
+	ExpiresAt time.Time
 }
 
 type TokenVerifier interface {
@@ -83,7 +84,7 @@ func (v *EdDSAVerifier) Verify(raw string) (Claims, error) {
 	if err != nil || !ed25519.Verify(v.publicKey, []byte(parts[0]+"."+parts[1]), signature) {
 		return Claims{}, ErrUnauthenticated
 	}
-	return Claims{UserID: body.Subject}, nil
+	return Claims{UserID: body.Subject, ExpiresAt: time.Unix(expiry, 0)}, nil
 }
 
 func parseNumericDate(raw json.RawMessage) (int64, error) {

@@ -37,6 +37,7 @@ import (
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/admin/userclient"
 	iotauth "github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/auth"
+	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/browsertransport"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/communityartifact"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/deviceclaim"
 	"github.com/xt-line/maker-kit/maker-cloud/services/iot/internal/photo"
@@ -176,7 +177,13 @@ func run() error {
 	if cfg.AdminUserMCPURL != "" {
 		users = userclient.NewMCPDirectory(cfg.AdminUserMCPURL)
 	}
-	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, onboardingAdmin, photoHTTP, deviceHTTP, deviceMCP, communityArtifactHTTP)
+	var browserFrames http.Handler
+	if cfg.BrowserWSEnabled {
+		browserFrames = browsertransport.NewHandler(ctx, boundCloud, userVerifier, browsertransport.MQTTBroker{
+			URL: cfg.BrokerURL, CAFile: cfg.BrokerCAFile, RequireTLS: cfg.Env == "prod",
+		}, repo, cfg.BrowserOrigins)
+	}
+	mux := newPublicHandler(boundCloud, auth, cfg.MCPPath, cfg.AdminEnabled, users, onboardingAdmin, photoHTTP, deviceHTTP, deviceMCP, communityArtifactHTTP, browserFrames)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -231,6 +238,8 @@ type config struct {
 	DevicePresenceTTL         time.Duration
 	CommunityArtifactOwner    string
 	CommunityArtifactToken    string
+	BrowserWSEnabled          bool
+	BrowserOrigins            []string
 }
 
 // loadConfig 从环境变量读取配置并做 prod 暴露面校验。
@@ -264,6 +273,15 @@ func loadConfig() (config, error) {
 		DeviceSessionTTL:          envDuration("IOT_DEVICE_SESSION_TTL", 24*time.Hour),
 		DevicePresenceTTL:         envDuration("IOT_DEVICE_PRESENCE_TTL", 45*time.Second),
 		CommunityArtifactOwner:    strings.TrimSpace(os.Getenv("IOT_COMMUNITY_ARTIFACT_OWNER_ID")),
+		BrowserWSEnabled:          envBool("IOT_BROWSER_WS_ENABLED", false),
+	}
+	var originErr error
+	c.BrowserOrigins, originErr = browsertransport.ParseOrigins(os.Getenv("IOT_BROWSER_ORIGINS"), c.Env == "prod")
+	if originErr != nil {
+		return config{}, originErr
+	}
+	if c.BrowserWSEnabled && strings.TrimSpace(c.UserVerificationPublicKey) == "" {
+		return config{}, errors.New("IOT_BROWSER_WS_ENABLED requires the user verification public key")
 	}
 	communityTokenFile := strings.TrimSpace(os.Getenv("IOT_COMMUNITY_ARTIFACT_TOKEN_FILE"))
 	if (communityTokenFile == "") != (c.CommunityArtifactOwner == "") {
@@ -342,7 +360,7 @@ func (c config) channelConfig() channel.MQTTConfig {
 	}
 }
 
-func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, onboarding admin.OnboardingDirectory, photos, devices, deviceMCP, communityArtifacts http.Handler) http.Handler {
+func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mcpPath string, enableAdmin bool, users admin.UserDirectory, onboarding admin.OnboardingDirectory, photos, devices, deviceMCP, communityArtifacts http.Handler, browserFrames ...http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	if enableAdmin {
 		adminService := admin.NewService(service, users, onboarding)
@@ -371,6 +389,9 @@ func newPublicHandler(service core.Service, auth identity.OwnerAuthenticator, mc
 	}
 	if communityArtifacts != nil {
 		mux.Handle("POST /internal/v1/community-artifact-downloads", communityArtifacts)
+	}
+	if len(browserFrames) > 0 && browserFrames[0] != nil {
+		mux.Handle("GET /v1/frames/ws", browserFrames[0])
 	}
 	mux.Handle("/", httpfacade.New(service, auth))
 	mux.Handle(mcpPath, mcpfacade.New(service, auth))

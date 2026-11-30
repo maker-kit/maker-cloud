@@ -28,7 +28,7 @@ func TestEdDSAVerifierRequiresSignatureSubjectAndExpiry(t *testing.T) {
 
 	valid := signJWT(t, privateKey, map[string]any{"alg": "EdDSA", "typ": "JWT"}, map[string]any{"sub": "user-42", "exp": now.Add(time.Hour).Unix()})
 	claims, err := verifier.Verify(valid)
-	if err != nil || claims.UserID != "user-42" {
+	if err != nil || claims.UserID != "user-42" || !claims.ExpiresAt.Equal(now.Add(time.Hour)) {
 		t.Fatalf("Verify() = %+v, %v", claims, err)
 	}
 	for name, token := range map[string]string{

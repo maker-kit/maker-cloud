@@ -262,3 +262,44 @@ go run ./cmd/community-attribution-correction
 
 核对 dry-run 结果后追加 `COMMUNITY_ATTRIBUTION_CORRECTION_APPLY=1`。重复执行会报告 unchanged；任何守卫不匹配
 都会回滚整批，不修改标题、描述、发布者、分类、用途或 artifact。
+
+## Browser Frame transport: opt-in IoT-only update
+
+`docker-compose.browser.yml` is a small overlay for the existing deployment.
+It changes only the IoT image and the two browser transport options. It does
+not configure a new broker, account service, network, database or storage.
+Review the resolved configuration against the running container before use;
+do not print `docker compose config` or container environment because they
+contain credentials. The current protected resolver override preserves
+the actual S3/broker endpoints and signing keys and must remain in the command.
+
+After the deployment owner authorizes the switch, run from `deploy/`:
+
+```sh
+IOT_BROWSER_IMAGE=sha256:<reviewed-candidate-id> \
+IOT_BROWSER_WS_ENABLED=true \
+IOT_BROWSER_ORIGINS=http://127.0.0.1:4173 \
+docker compose -p deploy --env-file .demo-env \
+  -f docker-compose.yml \
+  -f secrets/community-resolver-cutover.override.json \
+  -f docker-compose.browser.yml \
+  up -d --no-deps --no-build --pull never iot-server
+```
+
+Only `iot-server` is replaced. Its HTTP/file-ticket/relay connections briefly
+disconnect; already-running device work is not cancelled. User, Community,
+Shop, broker, PostgreSQL and object storage stay running. Community ticket
+requests may be temporarily unavailable while IoT restarts. The image adds no
+schema or migration. Reconnect clients must synchronize authoritative device
+state before allowing actions.
+
+Check IoT `/healthz`, then the same-origin WS Upgrade, first-message auth and
+one fixture Frame/response. Wrong JWT/App/secret or an unlisted origin must
+remain rejected. Check public Community artifact resolution as an existing
+downstream dependency. Do not send home/start to a real device for this check.
+
+Rollback uses the same command and protected configuration, replacing
+`IOT_BROWSER_IMAGE` with the recorded previous immutable image and
+`IOT_BROWSER_WS_ENABLED=false`. It replaces only IoT again and requires no
+data rollback. Keep the previous image until acceptance. This overlay does not
+start CAM; the independent loopback CAM command is in `services/cam/README.md`.

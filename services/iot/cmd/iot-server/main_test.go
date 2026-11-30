@@ -80,6 +80,8 @@ func setMinimalConfigEnv(t *testing.T) {
 		"IOT_DEVICE_PRESENCE_TTL",
 		"IOT_COMMUNITY_ARTIFACT_OWNER_ID",
 		"IOT_COMMUNITY_ARTIFACT_TOKEN_FILE",
+		"IOT_BROWSER_WS_ENABLED",
+		"IOT_BROWSER_ORIGINS",
 	} {
 		t.Setenv(key, "")
 	}
@@ -98,6 +100,48 @@ func TestLoadConfigDefaultsToLoopback(t *testing.T) {
 	}
 	if cfg.MCPPath != "/mcp" {
 		t.Fatalf("default MCP path = %q, want /mcp", cfg.MCPPath)
+	}
+	if cfg.BrowserWSEnabled {
+		t.Fatal("browser WebSocket must default to disabled")
+	}
+}
+
+func TestBrowserWebSocketRequiresUserVerificationAndExactOrigins(t *testing.T) {
+	setMinimalConfigEnv(t)
+	t.Setenv("IOT_BROWSER_WS_ENABLED", "true")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("browser transport enabled without user verification key")
+	}
+	t.Setenv("IOT_USER_VERIFICATION_PUBLIC_KEY", "parsed-later-at-assembly")
+	t.Setenv("IOT_BROWSER_ORIGINS", "*")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("wildcard browser origin accepted")
+	}
+	t.Setenv("IOT_BROWSER_ORIGINS", "http://127.0.0.1:4173")
+	cfg, err := loadConfig()
+	if err != nil || !cfg.BrowserWSEnabled || len(cfg.BrowserOrigins) != 1 {
+		t.Fatalf("explicit browser config rejected: %v", err)
+	}
+}
+
+func TestBrowserFrameRouteIsOptIn(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		var frameHandler http.Handler
+		if enabled {
+			frameHandler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})
+		}
+		handler := newPublicHandler(nil, identity.TrustedHeaderAuthenticator{}, "/mcp", false, nil, nil, nil, nil, nil, nil, frameHandler)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/frames/ws", nil))
+		want := http.StatusNotFound
+		if enabled {
+			want = http.StatusNoContent
+		}
+		if response.Code != want {
+			t.Fatalf("enabled=%v: status=%d, want=%d", enabled, response.Code, want)
+		}
 	}
 }
 

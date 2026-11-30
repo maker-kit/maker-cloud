@@ -68,3 +68,19 @@ user 服务签发 Ed25519 JWT；IoT 使用注入公钥本地验签，不在文�
 - cloud-sdk 不出现 maker 概念（用户、社区、工单）；
 - 真实账号 bearer 存在但无效时立即拒绝，不能回退到 `X-Iot-Owner-Id`；
 - 文件上传/下载继续复用既有 HTTP/MCP 路由与 Cloud Core owner 检查。
+
+## 浏览器 Frame 通道
+
+`IOT_BROWSER_WS_ENABLED=true` 显式挂载 `GET /v1/frames/ws`。默认关闭。
+`IOT_BROWSER_ORIGINS=http://127.0.0.1:4173` 允许此精确开发 origin；留空只允许
+同源。生产 origin 必须 HTTPS，入口使用同源 WSS 反代并保留 WebSocket Upgrade。
+此配置不开放 HTTP CORS，也不改变既有账号、设备与文件鉴权。
+
+浏览器在首条有界消息中提交真实 user JWT、当前页面的 app_id 和其自主生成的
+256 bit app_secret。服务端确认账号归属，并以既有 `app:<id>` broker 身份认证、
+订阅唯一 `app/<id>/recv` 后才返回 ready。后续双向都是原始 Frame；出站复用
+现有 Cloud Core/Camera relay，入站复核目标和当前反向 grant。
+
+精确消息形状、UTC 到期时间和内存身份生命周期统一见
+`../studio/docs/contract.md` 的 IoT 节。broker 断线、JWT 过期和慢消费者都会断开
+WS；重连必须恢复权威设备状态，不自动重发动作。未部署新镜像时该路由仍不存在。

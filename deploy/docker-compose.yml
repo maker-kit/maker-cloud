@@ -221,6 +221,9 @@ services:
       # 二进制未显式配置时默认只监听 127.0.0.1:8080。
       IOT_HTTP_ADDR: ":8080"
       IOT_MCP_PATH: "/mcp"
+      # Browser Frame transport is opt-in; HTTP/MCP remain behind a same-origin facade.
+      IOT_BROWSER_WS_ENABLED: "${IOT_BROWSER_WS_ENABLED:-false}"
+      IOT_BROWSER_ORIGINS: "${IOT_BROWSER_ORIGINS:-}"
       IOT_DATABASE_URL: "postgres://iot:${POSTGRES_PASSWORD:-dev-pg-pass}@postgres:5432/iot?sslmode=disable"
       IOT_BROKER_URL: "mqtt://broker:1883"
       IOT_BROKER_USERNAME: "cloud"
