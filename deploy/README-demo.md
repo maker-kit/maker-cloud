@@ -25,6 +25,35 @@ export CAVO_IOT_OWNER_ID=demo-owner
 
 ## 本机联调
 
+### Electron 演示入口
+
+Electron 的 `npm run demo` 可从任意工作目录调用以下入口。要求本机已有
+`deploy` 项目部署，使用 Python 3.9+、Docker CLI 和本机 Docker Unix socket。
+
+```sh
+python3 /absolute/path/to/maker-cloud/deploy/desktop-demo-cloud.py
+python3 /absolute/path/to/maker-cloud/deploy/desktop-demo-cloud.py --check --timeout 15
+```
+
+默认按依赖顺序检查 PostgreSQL、SeaweedFS、MQTT、User 8081、IoT 8080 和
+Community 8082。运行中的容器只等待就绪。已有停止容器使用原 ID 执行
+`docker start`，继承容器部署时的配置和数据卷。SeaweedFS 初始化容器的
+`Exited (0)` 是成功状态。`--check` 仅运行检查，`--timeout` 设置单项启动及就绪
+等待的秒数（默认 45）。实际 S3 探针使用 IoT 容器的 `IOT_S3_ENDPOINT`。
+该入口适用于现有部署恢复。容器或数据卷缺失时由部署负责人恢复原配置和状态。
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 所有必要服务通过就绪检查，Electron 可继续启动 |
+| `2` | 参数校验失败 |
+| `3` | Docker 或现有部署不可用，含容器身份、数据卷或历史对象存储初始化异常 |
+| `4` | 待启动容器的宿主端口无法绑定 |
+| `5` | 具体服务未就绪，或 `--check` 发现已停止的容器 |
+| `6` | 指定现有容器 ID 的 `docker start` 失败或超时 |
+| `130` | 操作者中断 |
+
+### 首次部署与手动联调
+
 前置：`docker`、`docker-compose`、`curl`、`openssl`。本项目使用独立的
 `docker-compose` 命令，不依赖 `docker compose` 子命令。
 
