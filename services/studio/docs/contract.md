@@ -364,3 +364,43 @@ The verified tabletop output also passed local C runtime cancellation and
 finished at 100% in a separate run with simulated time advanced. Shared
 MQTT delivery and cross-client completion require a User-owned virtual
 device and its App grant.
+
+### Isolated Browser and native-client lab
+
+From the maker-cloud root, build the existing host services and give the lab
+the formal maker-sdk CAM worker and `iot-panel` C runtime binaries.
+
+```sh
+mkdir -p /tmp/cavo-studio-lab-bin
+(cd services/user && go build -o /tmp/cavo-studio-lab-bin/user ./cmd/user-service)
+(cd services/cam && go build -o /tmp/cavo-studio-lab-bin/cam ./cmd/cam-service)
+(cd services/iot && go build -mod=vendor -o /tmp/cavo-studio-lab-bin/iot ./cmd/iot-server)
+python3 -B deploy/studio-lab.py \
+  --user /tmp/cavo-studio-lab-bin/user --cam /tmp/cavo-studio-lab-bin/cam \
+  --iot /tmp/cavo-studio-lab-bin/iot --worker /absolute/path/to/maker-cloud-cam-worker \
+  --panel /absolute/path/to/iot-panel
+```
+
+The launcher uses local Docker images `postgres:16.10-alpine`,
+`eclipse-mosquitto:2.0.22` and `chrislusf/seaweedfs:4.51`. It prints
+random loopback endpoints and cleans up its processes, containers, network and
+temporary state on exit. Use the printed panel to obtain the claim code
+locally. Create a disposable User via `account.register`, claim the isolated
+device with that account, then use a separate enrolled App identity in each
+client. Browser uses the printed gateway and its `/api/user`,
+`/api/cam/v1/cam/*`, `/api/iot/v1/*` and `/api/iot/v1/frames/ws` routes.
+Mobile and Tablet use the printed User MCP URL, CAM and IoT origins, and the
+broker endpoint from enrollment. The lab binds to the development host
+loopback. A simulator in a separate network namespace needs its usual
+loopback forwarding for the service ports and the exact printed S3 origin.
+Use signed URLs verbatim.
+
+Add `--chrome "/absolute/path/to/Google Chrome"` to run the automatic
+virtual-device smoke. A headless page creates an ephemeral account, uploads
+the tabletop archive, verifies plan/preview/job, uploads and reads back the
+same G-code via S3 tickets, then claims and enrolls through IoT. Browser
+WebSocket frames go through Mosquitto to the real C virtual runtime. The
+test requires downloaded, loaded, homed, running and finished receipts,
+each tied to the original runtime and job. The command prints only the
+non-secret result and exits. Mako Agent, same-table Router CAM and the
+production deployment have their own service configuration.
