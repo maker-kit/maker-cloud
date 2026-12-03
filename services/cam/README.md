@@ -74,3 +74,6 @@ space. The browser remains the authority for the editable project and sends a
 fresh frozen archive only after the user explicitly requests cloud CAM.
 
 See [the contract](docs/contract.md) for HTTP, MCP and worker details.
+
+The standalone FDM slicer has its own entry point and
+[FDM contract](docs/fdm.md).
