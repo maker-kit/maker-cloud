@@ -1,0 +1,24 @@
+{
+  "tabletop": {
+    "archive": "tabletop.cavo",
+    "archive_sha256": "sha256:67e10b121c5c06b3743f127636bcbf2743cabedca60df1e374173a2e652e035b",
+    "source": {
+      "head_token": "sha256:57feb39d790f908c770fd23851ec19d8939e2d861aaa79e791a6a806c5259994",
+      "revision": 6
+    },
+    "scope": {
+      "surfaceBindingId": "surface-furniture-single-sheet-table-part-top-top"
+    }
+  },
+  "laser-layout": {
+    "archive": "laser-layout.cavo",
+    "archive_sha256": "sha256:50e3bae4fd01c1fd9699145481365b786273a60b6ed4df4d335e9cfbea2ffde6",
+    "source": {
+      "head_token": "sha256:4868a428bc10d2b15017df85027dedb754ddda3d8bb1f59f875ebb30eed39c6b",
+      "revision": 1
+    },
+    "scope": {
+      "panelLayoutId": "furniture-lidded-storage-box-layout"
+    }
+  }
+}

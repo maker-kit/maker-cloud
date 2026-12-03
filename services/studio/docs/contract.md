@@ -74,15 +74,18 @@ transport adapter; it adds no account or owner override.
 
 ## Agent via mako-cloud
 
-The approved Agent backend is the existing sibling service at mako-cloud commit
-`3432f3a`, not a new maker-cloud service. Its current HTTP/SSE surface is:
+The Browser Agent backend is the sibling `mako-cloud` service. Its HTTP/SSE
+surface includes:
 
 - `POST /v1/sessions` with `Idempotency-Key`;
 - `GET /v1/sessions/{id}`;
 - `POST /v1/sessions/{id}/inputs` with `Idempotency-Key`;
 - `GET /v1/sessions/{id}/events` using SSE and `Last-Event-ID`;
 - `POST /v1/sessions/{id}/decisions`;
-- `POST /v1/sessions/{id}/cancel`.
+- `POST /v1/sessions/{id}/cancel`;
+- `GET /v1/sessions/{id}/client-tools/calls` using SSE with browser
+  client/project/epoch binding;
+- `POST /v1/sessions/{id}/client-tools/calls/{request_id}/result`.
 
 Its MCP facade maps the same application service through
 `mako_cloud_session_create/send/events/decide/cancel`. The browser consumes
@@ -94,10 +97,11 @@ project ID, epoch and expected revision, and it must not replay an uncertain
 side effect after disconnect or cancellation.
 
 CAD success is reported back only after the local maker-sdk transaction returns
-the confirmed revision. Failed, late, duplicate or cancelled tool results do
-not advance model-visible project facts. The exact host-tool transport is being
-implemented in the mako-cloud repository; this maker-cloud contract does not
-invent a parallel Core bridge.
+the confirmed revision. Failed, late, duplicate or cancelled tool results
+leave the model-visible project facts unchanged. See
+`mako-cloud/docs/spec/mvp.md` for the host-tool contract. Browser's loopback
+dev proxy maps `/api/agent/v1/sessions*` to `127.0.0.1:8910`. Tablet and
+Mobile retain their native Agent integrations.
 
 Mako-cloud owns model credentials and injects them into native mako-core. Keys
 do not enter the PWA, CAD archive, SSE payload or logs. The current service uses
@@ -288,3 +292,75 @@ development startup and formal worker path are documented in
 `services/cam/README.md`. Browser deployment still requires deliberate
 same-origin routing and origin allowlists; source completion alone does not
 mean those routes are live.
+
+## Cross-client table demo
+
+Mobile, Tablet and Browser use the same User MCP login and IoT HTTP routes
+above. Native clients can use the App identity and broker routes returned by
+enrollment. Browser uses its fixed same-origin proxies for User, CAM and IoT,
+and requires the opt-in Frame WebSocket on IoT to receive authoritative job
+state. From a simulator or another device, configure reachable service origins
+and verify that the exact signed storage origin is reachable. A device's
+loopback normally does not resolve to the development machine. Use a claimed
+virtual device and App grant scoped to the test User. The enrollment for the
+Electron recording is separate.
+
+Use the two frozen format-v4 SDK exports in
+[`deploy/fixtures/studio-cam`](../../../deploy/fixtures/studio-cam/cases.json).
+The manifest records the exact archive SHA-256 and the saved source head,
+revision and scope.
+
+- `tabletop.cavo` is the recording table at 1400 × 700 × 740 mm with 18 mm
+  stock. It uses the Electron recording manual's
+  `docs/recording-assets/tabletop-grain.png` on the top face at X 580, Y 300,
+  W 240, H 84 mm and a 0.8 mm scan interval. Its single engraving operation
+  uses `surfaceBindingId` and outputs a surface-local mm JobArtifact.
+- `laser-layout.cavo` is the SDK lidded storage box example. It exercises
+  `panelLayoutId` with a sheet-layout laser plan. The recording table's
+  whole-desk cut preview uses `furnitureLayoutId` and
+  `cavo-virtual-router-v1` in the native SDK. Hosted preview of that scope
+  requires an SDK cloud-worker contract for Router.
+
+Run from the maker-cloud root once authenticated CAM is listening with the
+upload route enabled. Use an existing authorized test User and an existing
+private output directory.
+
+```sh
+python3 -B deploy/studio-cam-smoke.py deploy/fixtures/studio-cam/cases.json \
+  --account studio-test --output-dir /path/to/private/results
+```
+
+The command prompts for the password, validates the User session, finds
+unauthenticated CAM access rejected, exercises job reuse and verifies all
+three returned artifact bodies by MIME, byte count and SHA-256. Use
+`--user-port` and `--cam-port` for loopback test instances. In a disposable
+User instance with its own database, `--register-isolated-user` creates a
+random test identity. The terminal prints only source, job and artifact
+metadata. The preview files are CBOR sequences.
+
+For the IoT stage, upload the verified tabletop G-code with the User's
+IoT PUT ticket, then obtain and verify the matching GET ticket. Use only
+that artifact with the selected claimed virtual runtime. Follow the existing
+download, load and home requests, followed by one explicit Start confirmation.
+Compare ordered downloaded, loaded, running and terminal job events using
+the same `runtime_id` and `job_id` and increasing `device_seq`. Check
+`homing:"homed"` from the same runtime before Start. Transport ACKs report
+acceptance.
+The official C virtual runtime can also validate the exact downloaded bytes
+in isolation via Electron's `electron/tests/helpers/surface-runtime.c`.
+That local harness supplies bytes to the download callback directly.
+
+In the isolated December 3, 2026 check, the real User and CAM HTTP services
+with SDK worker
+`sha256:d40234a1c785e3016437e662a805067620b5d01fd25ee2504d5a5de966d8ae9d`
+verified both fixtures. The tabletop keeps its source head and records saved
+revision 6 and imported revision 1. Its job is 35,674 bytes and has SHA-256
+`f6352275e43f63e30ad5aed43b9e862816d5bf223bfa36999535e4ff1684092e`.
+The box job is 8,785 bytes and has SHA-256
+`556f75eedff00932f2cd036e2bfa50036441a96bc0cc4cc85e90faf121ca81ed`.
+Recheck every result against the response for the active worker. The desktop
+job created before export runs at the saved revision, so its bytes can differ.
+The verified tabletop output also passed local C runtime cancellation and
+finished at 100% in a separate run with simulated time advanced. Shared
+MQTT delivery and cross-client completion require a User-owned virtual
+device and its App grant.
