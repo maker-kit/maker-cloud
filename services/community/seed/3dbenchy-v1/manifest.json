@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "3DBenchy",
+  "downloaded_at": "2026-12-02",
+  "source_collection": "https://github.com/CreativeTools/3DBenchy",
+  "items": [
+    {
+      "slug": "3dbenchy",
+      "title": "3DBenchy",
+      "description": "Daniel Norée 设计的 3D 打印测试船。以官方单件 STL 网格为源转换为 GLB，可导入 Studio。",
+      "category": "toy",
+      "support": "asset",
+      "media_kind": "model",
+      "model_asset": "3DBenchy.glb",
+      "model_source_url": "https://raw.githubusercontent.com/CreativeTools/3DBenchy/b542785f9642ab39db8a778a0ccc934b3ebd829a/Single-part/3DBenchy.stl",
+      "model_sha256": "300505120b832d3decb93cd52d7e4cc3e8f088bd5366217737b87cabbe990d3e",
+      "model_size_bytes": 16210996,
+      "thumbnail_asset": "3DBenchy.png",
+      "thumbnail_source_url": "https://raw.githubusercontent.com/CreativeTools/3DBenchy/b542785f9642ab39db8a778a0ccc934b3ebd829a/Single-part/3DBenchy.stl",
+      "thumbnail_mime_type": "image/png",
+      "thumbnail_sha256": "248734d70994799a640f575c5962a12dea4f4479cfd481561b09e4b4598d6a3f",
+      "thumbnail_size_bytes": 27022,
+      "thumbnail_width": 640,
+      "thumbnail_height": 480,
+      "original_title": "3DBenchy",
+      "creator": "Daniel Norée",
+      "source_url": "https://github.com/CreativeTools/3DBenchy/blob/b542785f9642ab39db8a778a0ccc934b3ebd829a/Single-part/3DBenchy.stl",
+      "license_id": "CC0-1.0",
+      "license_name": "CC0 1.0 Universal",
+      "license_url": "https://www.3dbenchy.com/license/",
+      "downloaded_at": "2026-12-02",
+      "modifications": "Converted STL geometry from Z-up millimeters to Y-up meters, removed 563 zero-area faces, and included an orthographic cover rendered from the source mesh."
+    }
+  ]
+}

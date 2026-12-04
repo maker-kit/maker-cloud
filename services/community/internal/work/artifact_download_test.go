@@ -82,6 +82,49 @@ func TestArtifactDownloadRejectsCrossWorkReplacementAndChangedMetadata(t *testin
 	}
 }
 
+func TestArtifactDownloadRequiresPublishedModelContract(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"glb", "gltf", "wrong support", "wrong digest", "duplicate model", "missing model", "stl", "project version"} {
+		t.Run(name, func(t *testing.T) {
+			artifacts := modelAssetArtifacts()
+			support := work.SupportAsset
+			digest := artifacts[0].SHA256
+			switch name {
+			case "gltf":
+				artifacts[0].MimeType = "model/gltf+json"
+			case "wrong support":
+				support = work.SupportEditable
+			case "wrong digest":
+				digest = artifacts[1].SHA256
+			case "duplicate model":
+				artifacts = append(artifacts, artifacts[0])
+			case "missing model":
+				artifacts = artifacts[1:]
+			case "stl":
+				artifacts[0].MimeType = "model/stl"
+			case "project version":
+				version := 1
+				artifacts[0].FormatVersion = &version
+			}
+			issuer := &ticketIssuer{ticket: work.DownloadTicket{
+				Method: "GET", URL: "https://objects.example/signed", ExpiresAt: time.Now().Add(time.Hour),
+			}}
+			core, _, _ := downloadCore(t, artifacts, support, issuer)
+			result, err := core.DownloadArtifact(ctx, work.ArtifactDownloadInput{
+				WorkID: "work-a", ArtifactKind: "model", ArtifactSHA256: digest,
+			})
+			if name == "glb" || name == "gltf" {
+				if err != nil || result.Artifact.MimeType != artifacts[0].MimeType || result.Artifact.SHA256 != digest ||
+					len(issuer.objectKeys) != 1 || "cavo-object:"+issuer.objectKeys[0] != artifacts[0].URL {
+					t.Fatalf("model download result = %+v, err = %v, issued = %v", result, err, issuer.objectKeys)
+				}
+			} else if !errors.Is(err, work.ErrAssetUnavailable) || len(issuer.objectKeys) != 0 {
+				t.Fatalf("invalid model download err = %v, issued = %v", err, issuer.objectKeys)
+			}
+		})
+	}
+}
+
 func TestArtifactDownloadRejectsDeletedWorkAndMissingProject(t *testing.T) {
 	artifacts := studioArtifacts()
 	issuer := &ticketIssuer{ticket: work.DownloadTicket{

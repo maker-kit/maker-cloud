@@ -391,7 +391,7 @@ func (c *core) Get(ctx context.Context, workID string) (WorkDetail, error) {
 // receive the internal service credential; the signed URL is returned intact.
 func (c *core) DownloadArtifact(ctx context.Context, in ArtifactDownloadInput) (ArtifactDownloadResult, error) {
 	if strings.TrimSpace(in.WorkID) == "" ||
-		(in.ArtifactKind != "project" && in.ArtifactKind != "thumbnail") ||
+		(in.ArtifactKind != "project" && in.ArtifactKind != "thumbnail" && in.ArtifactKind != "model") ||
 		!studioDigest.MatchString(in.ArtifactSHA256) || c.tickets == nil {
 		return ArtifactDownloadResult{}, ErrAssetUnavailable
 	}
@@ -411,7 +411,7 @@ func (c *core) DownloadArtifact(ctx context.Context, in ArtifactDownloadInput) (
 		selected = artifact
 	}
 	if selected == nil || selected.SHA256 != in.ArtifactSHA256 ||
-		!validDownloadArtifact(publicSupport(rec.Support), *selected) {
+		!validDownloadArtifact(publicSupport(rec.Support), *selected, rec.Artifacts) {
 		return ArtifactDownloadResult{}, ErrAssetUnavailable
 	}
 	objectKey, ok := strings.CutPrefix(selected.URL, "cavo-object:")
@@ -425,12 +425,14 @@ func (c *core) DownloadArtifact(ctx context.Context, in ArtifactDownloadInput) (
 	return ArtifactDownloadResult{WorkID: rec.WorkID, Artifact: *selected, Ticket: ticket}, nil
 }
 
-func validDownloadArtifact(support Support, artifact ArtifactRef) bool {
+func validDownloadArtifact(support Support, artifact ArtifactRef, artifacts []ArtifactRef) bool {
 	if !studioObjectRef.MatchString(artifact.URL) || !studioDigest.MatchString(artifact.SHA256) ||
 		artifact.SizeBytes == nil || *artifact.SizeBytes <= 0 {
 		return false
 	}
 	switch artifact.Kind {
+	case "model":
+		return support == SupportAsset && validAssetArtifacts(artifacts)
 	case "project":
 		return support == SupportEditable && artifact.MimeType == "application/zip" &&
 			artifact.FormatVersion != nil && *artifact.FormatVersion > 0
