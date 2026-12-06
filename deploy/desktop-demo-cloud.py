@@ -43,6 +43,7 @@ DEPLOYMENT_ERROR = 3
 PORT_CONFLICT = 4
 NOT_READY = 5
 START_FAILED = 6
+HOST_LOOPBACK = "127.0.0.1"
 
 
 class DemoError(Exception):
@@ -175,6 +176,21 @@ def readiness(service, state, endpoint, timeout):
     return None
 
 
+def explain_readiness(service, issue, endpoint, timeout):
+    if service.probe != "s3" or not issue.startswith(("s3 probe failed", "configured S3 origin")):
+        return issue
+    scheme, host, port = endpoint
+    authority = f"[{host}]" if ":" in host else host
+    description = f"signed S3 origin {scheme}://{authority}:{port} failed its readiness probe"
+    try:
+        if http_probe("http", HOST_LOOPBACK, service.port, "s3", min(2, timeout)) is None:
+            return (f"{description}; mapped SeaweedFS responds on loopback. "
+                    "Check IOT_S3_ENDPOINT against the address reachable from both the App and device")
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+    return f"{description} ({issue})"
+
+
 def check_free_port(service):
     if not service.port:
         return
@@ -232,7 +248,7 @@ def run(check, timeout):
                 print(f"{service.name}: ready", flush=True)
                 break
             if remaining <= 0 or state["Status"] in ("exited", "dead", "removing"):
-                raise DemoError(NOT_READY, f"{service.name}: {issue}")
+                raise DemoError(NOT_READY, f"{service.name}: {explain_readiness(service, issue, endpoint, timeout)}")
             time.sleep(max(0, min(1, deadline - time.monotonic())))
     print("Desktop demo Cloud ready", flush=True)
 

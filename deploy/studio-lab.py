@@ -4,15 +4,19 @@
 import argparse
 from contextlib import ExitStack
 from http.client import HTTPConnection, HTTPException
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
 import secrets
+import select
 import signal
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,12 +53,12 @@ def http(port, path, method="GET", body=None, headers=None):
         connection.close()
 
 
-def open_ports(count):
+def open_ports(count, host=HOST):
     with ExitStack() as stack:
         ports = []
         for _ in range(count):
             listener = stack.enter_context(socket.socket())
-            listener.bind((HOST, 0))
+            listener.bind((host, 0))
             ports.append(listener.getsockname()[1])
         return ports
 
@@ -76,6 +80,35 @@ def process(stack, root, name, args, env, *, stdout=None):
     return child
 
 
+def expose_storage(stack, host, upstream_port):
+    # Docker Desktop cannot publish to a specific macOS LAN IP. Forward TCP
+    # on that interface so both namespaces use the same unmodified HTTP Host.
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            try:
+                with socket.create_connection((HOST, upstream_port), timeout=4) as upstream:
+                    sockets = (self.request, upstream)
+                    for conn in sockets:
+                        conn.settimeout(15)
+                    while True:
+                        readable, _, _ = select.select(sockets, (), (), 20)
+                        if not readable:
+                            return
+                        for source in readable:
+                            data = source.recv(64 * 1024)
+                            if not data:
+                                return
+                            (upstream if source is self.request else self.request).sendall(data)
+            except OSError:
+                pass
+
+    server = stack.enter_context(socketserver.ThreadingTCPServer((host, 0), Handler))
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stack.callback(server.shutdown)
+    return server.server_address[1]
+
+
 def launch(args, stack, root):
     endpoint = os.environ.get("DOCKER_HOST") if "DOCKER_CONTEXT" not in os.environ else None
     if not endpoint:
@@ -87,6 +120,9 @@ def launch(args, stack, root):
     network = run(["docker", "network", "create", prefix]).decode().strip()
     stack.callback(lambda: run(["docker", "network", "rm", network]))
     user_port, cam_port, iot_port, panel_port, gateway_port, pg_port, broker_port, s3_port = open_ports(8)
+    storage_host = args.desktop_smoke or HOST
+    signed_port = expose_storage(stack, storage_host, s3_port) if args.desktop_smoke else s3_port
+    storage_origin = f"http://{storage_host}:{signed_port}"
     origin = lambda port: f"http://{HOST}:{port}"
     # Child services use only the configuration assembled here.
     env = {key: os.environ[key] for key in ("PATH", "TMPDIR", "LANG") if key in os.environ}
@@ -95,11 +131,11 @@ def launch(args, stack, root):
     signing_key = run(["openssl", "genpkey", "-algorithm", "ED25519"])
     public_key = run(["openssl", "pkey", "-pubout"], input=signing_key).decode()
 
-    def container(label, options, image, command=(), extra_env=None, files=()):
+    def container(label, options, image, command=(), extra_env=None, files=(), network_mode=network):
         name = prefix + "-" + label
         variables = extra_env or {}
         flags = [item for key in variables for item in ("-e", key)]
-        identifier = run(["docker", "create", "--pull=never", "--name", name, "--network", network, *options, *flags,
+        identifier = run(["docker", "create", "--pull=never", "--name", name, "--network", network_mode, *options, *flags,
                           image, *command], env={**os.environ, **variables}).decode().strip()
         def stop():
             result = subprocess.run(["docker", "rm", "-fv", identifier], capture_output=True, timeout=15)
@@ -108,12 +144,15 @@ def launch(args, stack, root):
         stack.callback(stop)
         for file, target in files:
             run(["docker", "cp", str(file), f"{identifier}:{target}"])
-        run(["docker", "start", identifier])
+        try:
+            run(["docker", "start", identifier])
+        except RuntimeError as err:
+            raise RuntimeError(f"{label}: {err}") from err
         return identifier
 
-    pg = container("pg", ["-p", f"{HOST}:{pg_port}:5432"], "postgres:16.10-alpine",
+    pg = container("pg", ["--network-alias", "studio-lab-pg", "-p", f"{HOST}:{pg_port}:5432"], "postgres:16.10-alpine",
                    extra_env={"POSTGRES_PASSWORD": pg_secret})
-    broker = container("broker", ["-p", f"{HOST}:{broker_port}:1883",
+    broker = container("broker", ["--network-alias", "studio-lab-broker", "-p", f"{HOST}:{broker_port}:1883",
                        "--entrypoint", "/bin/sh",
                        "-v", f"{ROOT}/deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro",
                        "-v", f"{ROOT}/deploy/mosquitto/entrypoint.sh:/lab-entrypoint.sh:ro"],
@@ -137,7 +176,7 @@ def launch(args, stack, root):
         input=(ROOT / "services/user/migrations/0001_accounts.sql").read_bytes())
     wait_for("Mosquitto dynsec", lambda: broker_ready(broker))
     try:
-        wait_for("SeaweedFS", lambda: http(s3_port, "/")[0] < 500, seconds=18)
+        wait_for("SeaweedFS", lambda: probe_storage(storage_host, signed_port), seconds=18)
     except RuntimeError as err:
         state = run(["docker", "inspect", "--format", "{{.State.Status}}/{{.State.ExitCode}}", s3]).decode().strip()
         raise RuntimeError(f"SeaweedFS bootstrap failed ({state})") from err
@@ -154,20 +193,41 @@ def launch(args, stack, root):
             "CAM_WORKER_PATH": args.worker, "CAM_OBJECT_ROOT": str(root / "cam-objects"),
             "CAM_STATE_ROOT": str(root / "cam-state"), "CAM_USER_VERIFICATION_PUBLIC_KEY": public_key,
             "CAM_BROWSER_UPLOAD_ENABLED": "1"})
-    process(stack, root, "iot", [args.iot], {**env, "IOT_HTTP_ADDR": f"{HOST}:{iot_port}",
+    iot_env = {"IOT_HTTP_ADDR": f"{HOST}:{iot_port}",
             "IOT_DATABASE_URL": pg_url, "IOT_BROKER_URL": broker_url, "IOT_PUBLIC_BROKER_URL": broker_url,
             "IOT_BROKER_USERNAME": "cloud", "IOT_BROKER_PASSWORD_FILE": str(root / "broker"),
             "IOT_BROKER_ADMIN_USERNAME": "dynsec-admin", "IOT_BROKER_ADMIN_PASSWORD_FILE": str(root / "broker-admin"),
             "IOT_USER_VERIFICATION_PUBLIC_KEY": public_key, "IOT_DEVICE_ONBOARDING_ENABLED": "true",
-            "IOT_BROWSER_WS_ENABLED": "true", "IOT_S3_ENDPOINT": origin(s3_port),
+            "IOT_BROWSER_WS_ENABLED": "true", "IOT_S3_ENDPOINT": storage_origin,
             "IOT_S3_BUCKET": "iot-private", "IOT_S3_PATH_STYLE": "true",
-            "AWS_ACCESS_KEY_ID": s3_access, "AWS_SECRET_ACCESS_KEY": s3_secret})
+            "AWS_ACCESS_KEY_ID": s3_access, "AWS_SECRET_ACCESS_KEY": s3_secret}
+    if args.desktop_smoke:
+        isolated_mqtt = "mqtt://studio-lab-broker:1883"
+        iot_env.update({"IOT_HTTP_ADDR": ":8080", "IOT_BROWSER_WS_ENABLED": "false",
+                        "IOT_DATABASE_URL": f"postgres://postgres:{pg_secret}@studio-lab-pg:5432/postgres?sslmode=disable",
+                        "IOT_BROKER_URL": isolated_mqtt, "IOT_PUBLIC_BROKER_URL": isolated_mqtt,
+                        "IOT_BROKER_PASSWORD_FILE": "/tmp/lab-broker", "IOT_BROKER_ADMIN_PASSWORD_FILE": "/tmp/lab-broker-admin"})
+        iot = container("iot", ["-p", f"{HOST}:{iot_port}:8080", "--entrypoint", "/tmp/lab-iot"],
+                        "alpine:3.21.2", extra_env=iot_env,
+                        files=[(args.iot, "/tmp/lab-iot"), (root / "broker", "/tmp/lab-broker"),
+                               (root / "broker-admin", "/tmp/lab-broker-admin")])
+    else:
+        process(stack, root, "iot", [args.iot], {**env, **iot_env})
     for label, port, path, status in (("User", user_port, "/mcp", 405), ("CAM", cam_port, "/healthz", 200),
                                      ("IoT", iot_port, "/healthz", 200)):
         if label == "User":
             wait_for(label, lambda: http(port, path)[0] in (200, 400, 405, 406))
         else:
             wait_for(label, lambda: http(port, path)[0] == status)
+    if args.desktop_smoke:
+        panel = container("panel", ["--entrypoint", "/tmp/lab-panel"], "rust:1.99.1-bookworm",
+                          network_mode=f"container:{iot}", files=[(args.panel, "/tmp/lab-panel")],
+                          extra_env={"IOT_PANEL_CLOUD_URL": "http://127.0.0.1:8080",
+                                     "IOT_PANEL_ADDRESS": "127.0.0.1:8787", "IOT_PANEL_TIME_SCALE": "30",
+                                     "IOT_PANEL_IDENTITY_PATH": "/tmp/lab-device.json",
+                                     "IOT_PANEL_DEVICE_NAME": "Desktop Lab Virtual"})
+        return desktop_smoke(panel, origin(user_port), origin(cam_port), origin(iot_port), broker_port, storage_origin, env)
+
     process(stack, root, "panel", [args.panel], {**env, "IOT_PANEL_CLOUD_URL": origin(iot_port),
             "IOT_PANEL_ADDRESS": f"{HOST}:{panel_port}", "IOT_PANEL_TIME_SCALE": "30",
             "IOT_PANEL_IDENTITY_PATH": str(root / "device.json"), "IOT_PANEL_DEVICE_NAME": "Studio Lab Virtual"})
@@ -197,6 +257,43 @@ def launch(args, stack, root):
         raise RuntimeError("gateway exited")
 
 
+def probe_storage(host, port):
+    with ExitStack() as stack:
+        connection = HTTPConnection(host, port, timeout=2)
+        stack.callback(connection.close)
+        connection.request("GET", "/")
+        response = connection.getresponse()
+        return response.status in (200, 403) and response.getheader("X-Amz-Request-Id")
+
+
+def desktop_smoke(panel, user, cam, iot, broker_port, storage_origin, env):
+    def panel_api(path, *flags):
+        return run(["docker", "exec", panel, "curl", "-fsS", "--max-time", "3", *flags,
+                    f"http://127.0.0.1:8787/api/{path}"])
+
+    wait_for("container virtual device panel", lambda: panel_api("state"))
+    panel_api("register", "-H", "Content-Type: application/json", "-d", "{}")
+    claim = wait_for("container virtual device registration", lambda: virtual_claim(panel_api("state")))
+    result = subprocess.run(["node", ROOT / "deploy/desktop-engrave-smoke.mjs"],
+                            input=json.dumps({**claim, "user": user, "cam": cam, "iot": iot,
+                                              "storage_origin": storage_origin, "broker_port": broker_port}).encode(),
+                            capture_output=True, env=env, timeout=110)
+    try:
+        evidence = json.loads(result.stdout)
+    except ValueError as err:
+        raise RuntimeError("desktop smoke runner exited without structured evidence") from err
+    print(json.dumps(evidence), flush=True)
+    if result.returncode or not evidence.get("ok"):
+        raise RuntimeError("desktop smoke failed")
+
+
+def virtual_claim(raw):
+    state = json.loads(raw)
+    if state.get("simulated") is True and state.get("claim"):
+        return {"device_id": state["device_id"], "claim_token": state["claim"]["token"]}
+    return None
+
+
 def broker_ready(identifier):
     result = subprocess.run(["docker", "logs", identifier], capture_output=True, timeout=5)
     return b"dynsec ready" in result.stdout
@@ -213,7 +310,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("user", "cam", "iot", "worker", "panel", "chrome"):
         parser.add_argument("--" + name, type=lambda raw: str(Path(raw).resolve()), required=name != "chrome")
+    parser.add_argument("--desktop-smoke", metavar="LAN_IP", type=IPv4Address,
+                        help="run native MQTT and containerized device with S3 on this host LAN IPv4")
     args = parser.parse_args()
+    if args.desktop_smoke:
+        if args.chrome or not args.desktop_smoke.is_private or args.desktop_smoke.is_loopback or args.desktop_smoke.is_unspecified:
+            parser.error("--desktop-smoke requires a local private LAN IPv4, without --chrome")
+        args.desktop_smoke = str(args.desktop_smoke)
     os.umask(0o077)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(130))
     try:

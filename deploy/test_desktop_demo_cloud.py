@@ -121,6 +121,20 @@ class DeploymentTests(unittest.TestCase):
         self.assertIn("maker-user-service: MCP initialize returned HTTP 503", error.getvalue())
         self.assertEqual(self.starts(), [])
 
+    def test_stale_signed_origin_distinguished_from_healthy_local_store(self):
+        origin = ("http", "192.168.0.42", 9000)
+        def probe(scheme, host, port, route, timeout):
+            if host == origin[1]:
+                raise TimeoutError()
+            self.assertEqual((scheme, host, port, route), ("http", "127.0.0.1", 9000, "s3"))
+            return None
+        with patch.object(demo, "s3_endpoint", return_value=origin), patch.object(demo, "http_probe", side_effect=probe):
+            with contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(self.invoke("--check"), demo.NOT_READY)
+        self.assertIn("signed S3 origin http://192.168.0.42:9000", error.getvalue())
+        self.assertIn("mapped SeaweedFS responds on loopback", error.getvalue())
+        self.assertEqual(self.starts(), [])
+
     def test_foreign_port_is_rejected_before_any_start(self):
         self.states["iot-postgres"]["Status"] = "exited"
         self.states["maker-community-service"]["Status"] = "exited"

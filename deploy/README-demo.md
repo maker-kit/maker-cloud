@@ -40,6 +40,7 @@ Community 8082。运行中的容器只等待就绪。已有停止容器使用原
 `docker start`，继承容器部署时的配置和数据卷。SeaweedFS 初始化容器的
 `Exited (0)` 是成功状态。`--check` 仅运行检查，`--timeout` 设置单项启动及就绪
 等待的秒数（默认 45）。实际 S3 探针使用 IoT 容器的 `IOT_S3_ENDPOINT`。
+容器健康但签名 origin 不通时，检查会额外探测宿主机映射的 SeaweedFS，并报告两者的结果。
 该入口适用于现有部署恢复。容器或数据卷缺失时由部署负责人恢复原配置和状态。
 
 | 退出码 | 含义 |
@@ -51,6 +52,48 @@ Community 8082。运行中的容器只等待就绪。已有停止容器使用原
 | `5` | 具体服务未就绪，或 `--check` 发现已停止的容器 |
 | `6` | 指定现有容器 ID 的 `docker start` 失败或超时 |
 | `130` | 操作者中断 |
+
+### 桌面雕刻跨容器验收
+
+从 maker-cloud 根目录运行。复用 [Studio 隔离联调入口](../services/studio/docs/contract.md)
+准备宿主机的 User、CAM、正式 SDK worker，以及 Electron 已构建好的原生桥和 SDK 库。
+另外为本机 Docker 架构准备 Linux 二进制。IoT 用
+`CGO_ENABLED=0 GOOS=linux GOARCH=<arm64-or-amd64> go build -mod=vendor ./cmd/iot-server`，
+虚拟面板用现有 Linux Rust 环境从 iot-kit 的 SDK workspace 构建
+`cargo build --locked -p iot-device --features mqtt --example iot-panel`。
+本地 Docker 需已有 `alpine:3.21.2`、`rust:1.99.1-bookworm` 和
+Studio 联调入口使用的 PostgreSQL、SeaweedFS、Mosquitto 镜像。
+
+```sh
+python3 -B deploy/studio-lab.py \
+  --user /absolute/path/to/host/user-service \
+  --cam /absolute/path/to/host/cam-service \
+  --worker /absolute/path/to/host/maker-cloud-cam-worker \
+  --iot /absolute/path/to/linux/iot-server \
+  --panel /absolute/path/to/linux/iot-panel \
+  --desktop-smoke <本机可由Docker访问的私有LAN-IPv4>
+```
+
+命令使用桌面现有的 `AssetService` 和 `NativeDeviceTransport`，在 Node 中
+读取正式 SDK 生成的桌面板面雕刻样件。只对指定私有网卡开启临时 S3
+转发。Docker 中的 IoT 与 C 虚拟设备共用网络命名空间，SeaweedFS 在另一
+容器。App 通过宿主映射接入同一个 broker，设备通过 Docker DNS 接入。
+App 和设备各自使用同一签名 origin，设备收到原样 GET URL。全部容器和临时端口随命令清理。
+
+成功行列出票据和对象 PUT/GET 的 HTTP 状态、产物 SHA-256 和大小，以及
+同一 `runtime_id/job_id` 的下载、装载、回零、运行和终态序号。虚拟设备
+还必须拒绝缺 guard、未回零和使用旧就绪序号的启动请求。正式启动发回
+`device.job.state.readiness.ready_seq` 的原始字符串及同次状态的
+`runtime_id/job_id`。Cloud relay 路由 Frame，状态及启动判定由设备返回。
+这条记录可作为后续断 Cloud/OSS 的 LAN 验收对照。复用同一件
+`deploy/fixtures/studio-cam/tabletop.cavo`，比较产物摘要与设备回执。
+
+失败行区分 `upload_ticket/download_ticket`、`object_put/object_get`、
+`mqtt_*` 和 `device_*` 阶段。签发 HTTP 拒绝先核用户授权和对象归属。对象请求
+失败核对签名 origin 的 DNS、路由和 HTTP 状态。收到下载接受回执但没有
+`downloaded` 时，按同一作业查看设备 `job_download_failed` 的阶段、
+错误码和 HTTP 状态。保留状态码、阶段、字节数、摘要和作业序号，
+日志和回执省略签名 URL、对象授权头和身份凭据。
 
 ### 首次部署与手动联调
 
@@ -166,6 +209,12 @@ IOT_DEMO_BROKER_LAN_URL
 不是永久配置。Mac 换网、DHCP 地址变化或网络接口切换后，必须先清除或更新旧的显式覆盖，
 再执行 `./demo-up.sh --lan` 并重新 `source .demo-env`；不要把某次观测到的 IP 或 broker URL
 写死到仓库、脚本或设备长期配置中。
+
+`IOT_S3_ENDPOINT` 同时用于 IoT 内部访问和签名 URL。它必须从签名服务、
+App 及每个设备网络都可达。Docker 内部服务名只适用于全部调用方共享
+Docker DNS 的拓扑。跨主机用各方都能解析和访问的固定 DNS，或显式配置
+当前可达的主机地址。端点变更由部署方更新 IoT 容器原配置，保留现有
+身份、数据库、存储卷及 broker，再重新签发票据。已签发 URL 始终按原样使用。
 
 Mac 防火墙若弹出网络访问提示，只放行 Docker 的局域网入站连接。ESP32 只支持
 2.4 GHz Wi-Fi；设备与 Mac 必须在同一 LAN，且路由器不得开启客户端隔离。
