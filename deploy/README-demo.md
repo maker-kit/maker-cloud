@@ -384,3 +384,34 @@ Rollback uses `python3 browser-iot.py --image 'sha256:<previous-image-id>'
 only IoT again and requires no
 data rollback. Keep the previous image until acceptance. This overlay does not
 start CAM; the independent loopback CAM command is in `services/cam/README.md`.
+
+### Correct an unreachable S3 signing origin
+
+Use the same deployment guard with `--expect-s3-endpoint` (live origin) and
+`--s3-endpoint` (replacement). Pass the running IoT image ID. The check
+resolves the forward and rollback configurations. It requires exactly one
+environment difference, `IOT_S3_ENDPOINT`, and verifies the existing mounts,
+ports, network, restart policy and Browser settings.
+
+Run from `deploy/` after checking the replacement origin from IoT and its
+clients. Add `--apply` only for the scheduled switch.
+
+```sh
+python3 browser-iot.py --image "$iot_image_id" \
+  --expect-s3-endpoint "$previous_s3_origin" --s3-endpoint "$candidate_s3_origin"
+```
+
+To restore the original settings with the replacement container present,
+swap the endpoints and add `--apply`. A rollback to an unreachable origin
+restores the configuration and brings back the earlier ticket failure.
+
+```sh
+python3 browser-iot.py --image "$iot_image_id" \
+  --expect-s3-endpoint "$candidate_s3_origin" --s3-endpoint "$previous_s3_origin" --apply
+```
+
+Check IoT health and mint fresh public PNG and JPEG cover tickets. Fetch
+each URL verbatim and compare media type, byte count and SHA-256 to the
+registered artifact. A Tablet debug build using HTTP must allow the exact
+origin in `CAVO_ASSET_DOWNLOAD_ORIGIN`. Report the results without ticket
+URLs or credentials.
